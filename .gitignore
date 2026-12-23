@@ -1,0 +1,17 @@
+# Dependencies
+node_modules/
+
+# Next.js build output
+.next/
+out/
+
+# Local environment files (never commit secrets)
+.env
+.env.local
+.env.*.local
+
+# Local runtime persistence (server-side customer logins, orders, hashed OTP challenges)
+.data/
+
+# TypeScript build cache
+*.tsbuildinfo

@@ -1,0 +1,761 @@
+import type { DynamicFieldDef, ServiceItem } from "./types";
+
+const BASE_DOC_URL = "https://ts.meeseva.telangana.gov.in/";
+
+export interface OnlineCategoryMeta {
+  id: string;
+  name: string;
+  iconName: string;
+  description: string;
+  officialUrl: string;
+  filterTags: string[];
+}
+
+export const ONLINE_CATEGORIES: OnlineCategoryMeta[] = [
+  {
+    id: "aadhaar",
+    name: "Aadhaar Services",
+    iconName: "Fingerprint",
+    description: "Enrollment, updates, e-Aadhaar, PVC card, and UIDAI verification",
+    officialUrl: "https://myaadhaar.uidai.gov.in/",
+    filterTags: ["aadhaar"],
+  },
+  {
+    id: "passport",
+    name: "Passport Services",
+    iconName: "Globe",
+    description: "Fresh passport, renewal, and appointment slot booking",
+    officialUrl: "https://www.passportindia.gov.in/",
+    filterTags: [],
+  },
+  {
+    id: "police-echallan",
+    name: "Police e-Challan / Citizen",
+    iconName: "ShieldCheck",
+    description: "Traffic challan lookup, FIR copy, and citizen verification",
+    officialUrl: "https://echallan.tspolice.gov.in/",
+    filterTags: [],
+  },
+  {
+    id: "rta-online",
+    name: "RTA Transport Services",
+    iconName: "Car",
+    description: "Licence renewals, Parivahan slots, RC status, and NOCs",
+    officialUrl: "https://transport.telangana.gov.in/",
+    filterTags: ["rta"],
+  },
+  {
+    id: "voter-eci",
+    name: "Voter / ECI Services",
+    iconName: "Vote",
+    description: "New Form 6, corrections, e-EPIC download, and polling lookup",
+    officialUrl: "https://voters.eci.gov.in/",
+    filterTags: [],
+  },
+  {
+    id: "exams-admissions",
+    name: "Exams & Admissions",
+    iconName: "GraduationCap",
+    description: "TG ITI, CPGET, DOST, SSC/Inter Results, RGUKT, EAMCET, ICET",
+    officialUrl: "https://www.telangana.gov.in/",
+    filterTags: [],
+  },
+  {
+    id: "ts-govt-schemes",
+    name: "TS Govt Schemes",
+    iconName: "Sparkles",
+    description: "Praja Palana, Gruha Jyothi, Mahalakshmi, and Indiramma schemes",
+    officialUrl: "https://prajapalana.telangana.gov.in/",
+    filterTags: ["pensions"],
+  },
+  {
+    id: "pm-kisan",
+    name: "PM-Kisan Samman Nidhi",
+    iconName: "Sprout",
+    description: "Farmer e-KYC, new registration, and installment status",
+    officialUrl: "https://pmkisan.gov.in/",
+    filterTags: ["revenue"],
+  },
+  {
+    id: "ts-employee",
+    name: "TS Govt Employee Services",
+    iconName: "Building2",
+    description: "IFMIS pay slips, GPF statements, and TSGLI policy services",
+    officialUrl: "https://ifmis.telangana.gov.in/",
+    filterTags: [],
+  },
+  {
+    id: "ts-registration",
+    name: "Telangana Registration Dept",
+    iconName: "FileSignature",
+    description: "IGRS encumbrance search, market value, slot booking, and deeds",
+    officialUrl: "https://registration.telangana.gov.in/",
+    filterTags: ["revenue"],
+  },
+  {
+    id: "student-services",
+    name: "Student Services",
+    iconName: "BookOpen",
+    description: "ePASS scholarships, bus pass, ABC ID, and hall tickets",
+    officialUrl: "https://telanganaepass.cgg.gov.in/",
+    filterTags: [],
+  },
+  {
+    id: "lpg-gas",
+    name: "LPG Gas Bookings",
+    iconName: "Flame",
+    description: "Bharat Gas, HP Gas, and Indane refill & e-KYC bookings",
+    officialUrl: "https://mylpg.in/",
+    filterTags: [],
+  },
+  {
+    id: "pan-services",
+    name: "PAN Services",
+    iconName: "CreditCard",
+    description: "New PAN 49A, corrections, and Aadhaar-PAN linking",
+    officialUrl: "https://www.onlineservices.nsdl.com/",
+    filterTags: ["aadhaar"],
+  },
+  {
+    id: "electricity-bills",
+    name: "Electricity Bills",
+    iconName: "Zap",
+    description: "TGNPDCL and TGSPDCL online bill fetch & instant payment",
+    officialUrl: "https://tgsouthernpower.org/",
+    filterTags: [],
+  },
+  {
+    id: "municipal-corp",
+    name: "Municipal Corp Services",
+    iconName: "Building",
+    description: "Property tax, water bills, building permissions, and births",
+    officialUrl: "https://www.ghmc.gov.in/",
+    filterTags: [],
+  },
+  {
+    id: "civil-supplies-online",
+    name: "Civil Supplies & Ration",
+    iconName: "ShoppingBasket",
+    description: "FSC search, member updates, and MeeSeva ration tracking",
+    officialUrl: "https://epds.telangana.gov.in/",
+    filterTags: [],
+  },
+  {
+    id: "aasara-online",
+    name: "Social Security Aasara",
+    iconName: "HeartHandshake",
+    description: "Cheyutha / Aasara status, DBT verification, and grievances",
+    officialUrl: "https://www.aasara.telangana.gov.in/",
+    filterTags: ["pensions"],
+  },
+  {
+    id: "labour-dept-online",
+    name: "Labour Dept Online",
+    iconName: "HardHat",
+    description: "e-Shram card, Shops & Est. renewal, and BOCW registration",
+    officialUrl: "https://labour.telangana.gov.in/",
+    filterTags: [],
+  },
+  {
+    id: "legal-metrology",
+    name: "Legal Metrology",
+    iconName: "Scale",
+    description: "Weights & measures verification, stamping, and dealer license",
+    officialUrl: "https://lm.telangana.gov.in/",
+    filterTags: [],
+  },
+  {
+    id: "fire-noc",
+    name: "Fire Services NOC",
+    iconName: "Siren",
+    description: "Provisional & renewal Fire NOC applications for buildings",
+    officialUrl: "https://fire.telangana.gov.in/",
+    filterTags: [],
+  },
+  {
+    id: "employment-exchange",
+    name: "Employment Exchange",
+    iconName: "Briefcase",
+    description: "Job seeker registration, renewal, and NCS portal linkage",
+    officialUrl: "https://employment.telangana.gov.in/",
+    filterTags: [],
+  },
+  {
+    id: "agriculture-welfare",
+    name: "Agriculture & Farmers Welfare",
+    iconName: "Wheat",
+    description: "Rythu Bharosa, soil health, crop insurance, and seed subsidy",
+    officialUrl: "https://rythubandhu.telangana.gov.in/",
+    filterTags: ["revenue"],
+  },
+];
+
+// 17 MeeSeva Official Services (exact order: 5 rows of 3 + 2 on row 6)
+export const MEESEVA_SERVICES: ServiceItem[] = [
+  {
+    id: "ms-police-verification",
+    group: "meeseva",
+    categoryId: "meeseva",
+    categoryName: "MeeSeva Services",
+    title: "Police Verification",
+    description: "Visit Police Station",
+    price: 180,
+    waitingTime: "4 Days",
+    officialUrl: "https://www.tspolice.gov.in/",
+    iconName: "ShieldCheck",
+    filterTags: [],
+    requiredDocs: ["Aadhaar Card", "Passport Size Photo", "Residence Proof"],
+    fields: [
+      {
+        name: "policeService",
+        label: "Verification Type",
+        type: "select",
+        required: true,
+        options: ["Police Clearance Certificate (PCC)", "Character Verification", "Tenant / Employee Verification"],
+      },
+      { name: "policeStation", label: "Jurisdiction Police Station", type: "text", placeholder: "e.g. Madhapur PS", required: true },
+      { name: "reason", label: "Purpose", type: "text", placeholder: "e.g. Job / Passport / Visa", required: true },
+    ],
+    isActive: true,
+  },
+  {
+    id: "ms-ration-card",
+    group: "meeseva",
+    categoryId: "meeseva",
+    categoryName: "MeeSeva Services",
+    title: "Ration Card",
+    description: "Visit MRO Office",
+    price: 100,
+    waitingTime: "3 Days",
+    officialUrl: "https://epds.telangana.gov.in/",
+    iconName: "ShoppingBasket",
+    filterTags: ["revenue"],
+    requiredDocs: ["Aadhaar Cards of Family Members", "Address Proof", "Income Proof"],
+    fields: [
+      {
+        name: "rationType",
+        label: "Request Type",
+        type: "select",
+        required: true,
+        options: ["New Food Security Card (FSC)", "Add Family Member", "Split / Transfer Ration Card"],
+      },
+      { name: "mandal", label: "Mandal / MRO Office", type: "text", placeholder: "e.g. Serilingampally", required: true },
+      { name: "memberCount", label: "Total Family Members", type: "number", placeholder: "e.g. 4", required: true },
+    ],
+    isActive: true,
+  },
+  {
+    id: "ms-ration-correction",
+    group: "meeseva",
+    categoryId: "meeseva",
+    categoryName: "MeeSeva Services",
+    title: "Ration Card Correction",
+    description: "Visit MRO Office",
+    price: 100,
+    waitingTime: "3 Days",
+    officialUrl: "https://epds.telangana.gov.in/",
+    iconName: "FileSignature",
+    filterTags: ["revenue"],
+    requiredDocs: ["Existing Ration / FSC Card", "Aadhaar Card", "Supporting Proof"],
+    fields: [
+      { name: "fscNumber", label: "Existing FSC / Ration Card No.", type: "text", placeholder: "Enter card number", required: true },
+      {
+        name: "correctionField",
+        label: "Correction Required",
+        type: "select",
+        required: true,
+        options: ["Name / Spelling Correction", "DOB / Gender Update", "Address Change", "Delete Member"],
+      },
+      { name: "details", label: "Correction Details", type: "text", placeholder: "Describe exact change", required: true },
+    ],
+    isActive: true,
+  },
+  {
+    id: "ms-death-cert",
+    group: "meeseva",
+    categoryId: "meeseva",
+    categoryName: "MeeSeva Services",
+    title: "Death Certificate",
+    description: "Visit MRO Office",
+    price: 80,
+    waitingTime: "3 Days",
+    officialUrl: BASE_DOC_URL,
+    iconName: "FileText",
+    filterTags: ["revenue"],
+    requiredDocs: ["Hospital / Cremation Record", "Deceased Aadhaar Card", "Applicant Aadhaar Card"],
+    fields: [
+      { name: "deceasedName", label: "Deceased Full Name", type: "text", placeholder: "As per records", required: true },
+      { name: "dateOfDeath", label: "Date of Death", type: "date", required: true },
+      { name: "placeOfDeath", label: "Hospital / Location", type: "text", placeholder: "e.g. Hyderabad", required: true },
+    ],
+    isActive: true,
+  },
+  {
+    id: "ms-birth-cert",
+    group: "meeseva",
+    categoryId: "meeseva",
+    categoryName: "MeeSeva Services",
+    title: "Birth Certificate",
+    description: "Visit Municipal Office",
+    price: 130,
+    waitingTime: "3 Days",
+    officialUrl: "https://www.ghmc.gov.in/",
+    iconName: "Users",
+    filterTags: [],
+    requiredDocs: ["Hospital Discharge / Birth Report", "Parents' Aadhaar Cards"],
+    fields: [
+      { name: "childName", label: "Child Full Name", type: "text", placeholder: "Full name to print", required: true },
+      { name: "dateOfBirth", label: "Date of Birth", type: "date", required: true },
+      { name: "hospitalName", label: "Hospital / Place of Birth", type: "text", placeholder: "Hospital name & city", required: true },
+    ],
+    isActive: true,
+  },
+  {
+    id: "ms-missing-doc",
+    group: "meeseva",
+    categoryId: "meeseva",
+    categoryName: "MeeSeva Services",
+    title: "Missing Document File",
+    description: "Visit Police Station",
+    price: 180,
+    waitingTime: "3 Days",
+    officialUrl: "https://www.tspolice.gov.in/",
+    iconName: "ClipboardList",
+    filterTags: [],
+    requiredDocs: ["Aadhaar Card", "Copy / Details of Lost Document", "Signed Statement"],
+    fields: [
+      { name: "documentLost", label: "Lost Document / Item Name", type: "text", placeholder: "e.g. SSC Memo / RC / Passport", required: true },
+      { name: "lostLocation", label: "Approximate Place & Date Lost", type: "text", placeholder: "Area & date", required: true },
+      { name: "policeStation", label: "Nearest Police Station", type: "text", placeholder: "e.g. Kukatpally PS", required: true },
+    ],
+    isActive: true,
+  },
+  {
+    id: "ms-income-cert",
+    group: "meeseva",
+    categoryId: "meeseva",
+    categoryName: "MeeSeva Services",
+    title: "Income Certificate",
+    description: "Visit MRO Office",
+    price: 80,
+    waitingTime: "2 Days",
+    officialUrl: BASE_DOC_URL,
+    iconName: "CreditCard",
+    filterTags: ["revenue"],
+    requiredDocs: ["Aadhaar Card", "Ration / FSC Card", "Income Proof / Affidavit"],
+    fields: [
+      { name: "aadhaarLast4", label: "Aadhaar Number (Last 4 Digits)", type: "text", placeholder: "e.g. 4589", required: true },
+      { name: "annualIncome", label: "Declared Annual Family Income (₹)", type: "number", placeholder: "e.g. 120000", required: true },
+      { name: "mandal", label: "Mandal & Village", type: "text", placeholder: "e.g. Serilingampally / Madhapur", required: true },
+      { name: "purpose", label: "Purpose", type: "text", placeholder: "e.g. Scholarship / Fee Reimbursement", required: true },
+    ],
+    isActive: true,
+  },
+  {
+    id: "ms-caste-cert",
+    group: "meeseva",
+    categoryId: "meeseva",
+    categoryName: "MeeSeva Services",
+    title: "Caste Certificate",
+    description: "Visit MRO Office",
+    price: 80,
+    waitingTime: "2 Days",
+    officialUrl: BASE_DOC_URL,
+    iconName: "ShieldCheck",
+    filterTags: ["revenue"],
+    requiredDocs: ["Aadhaar Card", "SSC / School Study Certificate", "Parent Caste Certificate"],
+    fields: [
+      {
+        name: "category",
+        label: "Community / Category",
+        type: "select",
+        required: true,
+        options: ["BC-A", "BC-B", "BC-C", "BC-D", "BC-E", "SC", "ST", "OC"],
+      },
+      { name: "subCaste", label: "Sub-Caste Name", type: "text", placeholder: "Exact sub-caste", required: true },
+      { name: "mandal", label: "Mandal / MRO Office", type: "text", placeholder: "e.g. Madhapur", required: true },
+    ],
+    isActive: true,
+  },
+  {
+    id: "ms-ncl-cert",
+    group: "meeseva",
+    categoryId: "meeseva",
+    categoryName: "MeeSeva Services",
+    title: "Non-Creamy Layer (NCL) Certificate",
+    description: "Visit MRO Office",
+    price: 80,
+    waitingTime: "3 Days",
+    officialUrl: BASE_DOC_URL,
+    iconName: "FileText",
+    filterTags: ["revenue"],
+    requiredDocs: ["Aadhaar Card", "Caste Certificate", "Income Proof / 3-Year ITR"],
+    fields: [
+      { name: "casteCertNo", label: "Caste Certificate Number", type: "text", placeholder: "e.g. CNDC0224...", required: true },
+      { name: "annualIncome", label: "Family Annual Income (₹)", type: "number", placeholder: "e.g. 450000", required: true },
+      { name: "mandal", label: "Mandal / MRO Office", type: "text", placeholder: "e.g. Serilingampally", required: true },
+    ],
+    isActive: true,
+  },
+  {
+    id: "ms-ews-cert",
+    group: "meeseva",
+    categoryId: "meeseva",
+    categoryName: "MeeSeva Services",
+    title: "EWS Certificate",
+    description: "Visit MRO Office",
+    price: 80,
+    waitingTime: "3 Days",
+    officialUrl: BASE_DOC_URL,
+    iconName: "Sparkles",
+    filterTags: ["revenue"],
+    requiredDocs: ["Aadhaar Card", "Income Certificate / ITR", "Property Affidavit"],
+    fields: [
+      { name: "annualIncome", label: "Total Family Income (₹)", type: "number", placeholder: "Must be under ₹8,00,000", required: true },
+      { name: "mandal", label: "Mandal / MRO Office", type: "text", placeholder: "e.g. Kukatpally", required: true },
+      { name: "purpose", label: "Purpose", type: "text", placeholder: "e.g. Govt Jobs / Admissions", required: true },
+    ],
+    isActive: true,
+  },
+  {
+    id: "ms-obc-cert",
+    group: "meeseva",
+    categoryId: "meeseva",
+    categoryName: "MeeSeva Services",
+    title: "OBC Certificate",
+    description: "Visit MRO Office",
+    price: 80,
+    waitingTime: "3 Days",
+    officialUrl: BASE_DOC_URL,
+    iconName: "ClipboardList",
+    filterTags: ["revenue"],
+    requiredDocs: ["Aadhaar Card", "State BC Caste Certificate", "Income Proof"],
+    fields: [
+      { name: "subCaste", label: "OBC Sub-Caste (Central List)", type: "text", placeholder: "As per NCBC list", required: true },
+      { name: "stateCertNo", label: "State Caste Certificate No.", type: "text", placeholder: "CNDC number", required: true },
+      { name: "mandal", label: "Mandal / MRO Office", type: "text", placeholder: "e.g. Serilingampally", required: true },
+    ],
+    isActive: true,
+  },
+  {
+    id: "ms-agri-income",
+    group: "meeseva",
+    categoryId: "meeseva",
+    categoryName: "MeeSeva Services",
+    title: "Agriculture Income",
+    description: "Visit MRO Office",
+    price: 80,
+    waitingTime: "3 Days",
+    officialUrl: BASE_DOC_URL,
+    iconName: "Wheat",
+    filterTags: ["revenue"],
+    requiredDocs: ["Aadhaar Card", "Pattadar Passbook (1B / Dharani)", "Ration Card"],
+    fields: [
+      { name: "passbookNo", label: "Pattadar Passbook / Survey No.", type: "text", placeholder: "e.g. T0102003...", required: true },
+      { name: "landExtent", label: "Land Extent (Acres / Guntas)", type: "text", placeholder: "e.g. 2 Acres 10 Guntas", required: true },
+      { name: "mandal", label: "Mandal & Village", type: "text", placeholder: "Village name", required: true },
+    ],
+    isActive: true,
+  },
+  {
+    id: "ms-na-birth",
+    group: "meeseva",
+    categoryId: "meeseva",
+    categoryName: "MeeSeva Services",
+    title: "Non-Availability Birth Certificate",
+    description: "Visit Municipal / MRO Office",
+    price: 130,
+    waitingTime: "4 Days",
+    officialUrl: "https://www.ghmc.gov.in/",
+    iconName: "Users",
+    filterTags: ["revenue"],
+    requiredDocs: ["Aadhaar Card", "SSC Memo / Age Proof", "Self Affidavit"],
+    fields: [
+      { name: "personName", label: "Applicant / Child Full Name", type: "text", placeholder: "Full name", required: true },
+      { name: "dateOfBirth", label: "Date of Birth", type: "date", required: true },
+      { name: "office", label: "Municipal Circle / MRO", type: "text", placeholder: "e.g. GHMC Circle 20", required: true },
+    ],
+    isActive: true,
+  },
+  {
+    id: "ms-na-death",
+    group: "meeseva",
+    categoryId: "meeseva",
+    categoryName: "MeeSeva Services",
+    title: "Non-Availability Death Certificate",
+    description: "Visit Municipal / MRO Office",
+    price: 130,
+    waitingTime: "4 Days",
+    officialUrl: "https://www.ghmc.gov.in/",
+    iconName: "FileText",
+    filterTags: ["revenue"],
+    requiredDocs: ["Applicant Aadhaar Card", "Deceased ID Proof", "Self Affidavit"],
+    fields: [
+      { name: "deceasedName", label: "Deceased Full Name", type: "text", placeholder: "Full name", required: true },
+      { name: "dateOfDeath", label: "Approximate Date of Death", type: "date", required: true },
+      { name: "office", label: "Municipal Circle / MRO", type: "text", placeholder: "Jurisdiction office", required: true },
+    ],
+    isActive: true,
+  },
+  {
+    id: "ms-ubc",
+    group: "meeseva",
+    categoryId: "meeseva",
+    categoryName: "MeeSeva Services",
+    title: "UBC (Unregistered Birth Certificate)",
+    description: "GHMC Ward Office / MeeSeva",
+    price: 130,
+    waitingTime: "5 Days",
+    officialUrl: "https://www.ghmc.gov.in/",
+    iconName: "Landmark",
+    filterTags: [],
+    requiredDocs: ["Non-Availability Certificate", "Aadhaar Card", "Notary Affidavit", "School / SSC Memo"],
+    fields: [
+      { name: "applicantName", label: "Full Name", type: "text", placeholder: "As per Aadhaar / SSC", required: true },
+      { name: "dateOfBirth", label: "Date of Birth", type: "date", required: true },
+      { name: "wardOffice", label: "GHMC Ward / Circle Office", type: "text", placeholder: "e.g. Circle 20 Serilingampally", required: true },
+    ],
+    isActive: true,
+  },
+  {
+    id: "ms-gap-cert",
+    group: "meeseva",
+    categoryId: "meeseva",
+    categoryName: "MeeSeva Services",
+    title: "Gap Certificate",
+    description: "Visit Tahsildar / Notary Office",
+    price: 100,
+    waitingTime: "2 Days",
+    officialUrl: BASE_DOC_URL,
+    iconName: "GraduationCap",
+    filterTags: ["revenue"],
+    requiredDocs: ["Aadhaar Card", "Previous Passing Marks Memo", "Signed Gap Affidavit"],
+    fields: [
+      { name: "gapPeriod", label: "Gap Academic Period", type: "text", placeholder: "e.g. 2023 – 2025", required: true },
+      { name: "reason", label: "Reason for Gap", type: "text", placeholder: "e.g. Exam Prep / Medical / Work", required: true },
+      { name: "office", label: "Tahsildar / Notary Jurisdiction", type: "text", placeholder: "e.g. Madhapur", required: true },
+    ],
+    isActive: true,
+  },
+  {
+    id: "ms-nativity-cert",
+    group: "meeseva",
+    categoryId: "meeseva",
+    categoryName: "MeeSeva Services",
+    title: "Nativity Certificate",
+    description: "Visit MRO / Tahsildar Office",
+    price: 100,
+    waitingTime: "3 Days",
+    officialUrl: BASE_DOC_URL,
+    iconName: "Home",
+    filterTags: ["revenue"],
+    requiredDocs: ["Aadhaar Card", "Study / Bonafide Certificates (7 Years)", "Address Proof"],
+    fields: [
+      { name: "yearsResided", label: "Years of Residence", type: "number", placeholder: "e.g. 12", required: true },
+      { name: "mandal", label: "Mandal & District", type: "text", placeholder: "e.g. Serilingampally, Rangareddy", required: true },
+      { name: "purpose", label: "Purpose", type: "text", placeholder: "e.g. Admission / Recruitment", required: true },
+    ],
+    isActive: true,
+  },
+];
+
+function buildOnlineItems(
+  categoryId: string,
+  items: Array<{
+    slug: string;
+    title: string;
+    description: string;
+    price: number;
+    waitingTime: string;
+    officialUrl?: string;
+    extraFields?: DynamicFieldDef[];
+    requiredDocs?: string[];
+  }>
+): ServiceItem[] {
+  const cat = ONLINE_CATEGORIES.find((c) => c.id === categoryId)!;
+  return items.map((item) => ({
+    id: `ow-${categoryId}-${item.slug}`,
+    group: "online",
+    categoryId: cat.id,
+    categoryName: cat.name,
+    title: item.title,
+    description: item.description,
+    price: item.price,
+    waitingTime: item.waitingTime,
+    officialUrl: item.officialUrl ?? cat.officialUrl,
+    iconName: cat.iconName,
+    filterTags: cat.filterTags,
+    requiredDocs: item.requiredDocs ?? ["Aadhaar Card", "Supporting Proof"],
+    fields: item.extraFields ?? [
+      {
+        name: "referenceNumber",
+        label: "ID / Application / Consumer Number",
+        type: "text",
+        placeholder: "Enter relevant number if available",
+      },
+      {
+        name: "requestDetail",
+        label: "Specific Request Details",
+        type: "text",
+        placeholder: "e.g. Name update, status check, new slot...",
+        required: true,
+      },
+    ],
+    isActive: true,
+  }));
+}
+
+// Exactly 22 Categories & 79 Sub-Services:
+// 8 + 2 + 3 + 4 + 4 + 8 + 3 + 3 + 3 + 4 + 4 + 3 + 3 + 2 + 4 + 3 + 3 + 3 + 3 + 2 + 3 + 4 = 79
+export const ONLINE_WORKS_SERVICES: ServiceItem[] = [
+  // 1. Aadhaar (8)
+  ...buildOnlineItems("aadhaar", [
+    { slug: "eaadhaar-download", title: "e-Aadhaar PDF Download", description: "Instant masked/unmasked PDF download with OTP", price: 30, waitingTime: "15 Mins" },
+    { slug: "pvc-card", title: "Order Aadhaar PVC Card", description: "Official UIDAI hologram PVC card home delivery", price: 80, waitingTime: "7 Days" },
+    { slug: "address-update", title: "Aadhaar Address Update", description: "Online address update using valid POA document", price: 100, waitingTime: "3 Days" },
+    { slug: "document-update", title: "POI / POA 10-Year Document Update", description: "Mandatory UIDAI identity & address re-verification", price: 60, waitingTime: "2 Days" },
+    { slug: "lock-unlock", title: "Biometric Lock / Unlock", description: "Protect Aadhaar biometrics from misuse", price: 30, waitingTime: "15 Mins" },
+    { slug: "check-status", title: "Check Aadhaar Update Status", description: "Track URN / SRN enrollment or correction status", price: 20, waitingTime: "10 Mins" },
+    { slug: "verify-link", title: "Verify Mobile & Bank Seeding Status", description: "Check Aadhaar-NPCI DBT bank seeding status", price: 30, waitingTime: "20 Mins" },
+    { slug: "appointment", title: "Book Aadhaar Seva Kendra Slot", description: "Schedule biometric/mobile link appointment", price: 50, waitingTime: "1 Day" },
+  ]),
+  // 2. Passport (2)
+  ...buildOnlineItems("passport", [
+    { slug: "fresh-passport", title: "Fresh Passport Application (PSK Slot)", description: "Complete online Form & PSK appointment booking", price: 250, waitingTime: "2 Days", requiredDocs: ["Aadhaar Card", "PAN Card", "SSC Memo / Birth Certificate"] },
+    { slug: "passport-renewal", title: "Passport Renewal / Re-issue", description: "Expiry, lost, damaged or address change re-issue", price: 220, waitingTime: "2 Days", requiredDocs: ["Existing Passport", "Aadhaar Card"] },
+  ]),
+  // 3. Police e-Challan/Citizen (3)
+  ...buildOnlineItems("police-echallan", [
+    { slug: "challan-lookup-pay", title: "TS Traffic e-Challan Check & Pay", description: "Search pending vehicle challans and clear online", price: 30, waitingTime: "15 Mins" },
+    { slug: "fir-copy", title: "Download FIR / Petition Status", description: "Citizen portal FIR search & copy retrieval", price: 50, waitingTime: "1 Day" },
+    { slug: "lost-doc-report", title: "Lost Document / Mobile Report (CEIR)", description: "Online police lost report & phone IMEI block", price: 80, waitingTime: "1 Day" },
+  ]),
+  // 4. RTA (4)
+  ...buildOnlineItems("rta-online", [
+    { slug: "dl-renewal", title: "Driving Licence Renewal", description: "Online renewal slot & medical Form 1A guidance", price: 150, waitingTime: "2 Days" },
+    { slug: "duplicate-rc", title: "Duplicate RC / Smart Card", description: "Lost or damaged RC online re-issue filing", price: 140, waitingTime: "3 Days" },
+    { slug: "hypothecation", title: "Hypothecation Removal (HPT)", description: "Loan closure RC endorsement via RTA portal", price: 180, waitingTime: "3 Days" },
+    { slug: "interstate-noc", title: "Vehicle Interstate NOC", description: "No Objection Certificate for re-registration", price: 200, waitingTime: "4 Days" },
+  ]),
+  // 5. Voter/ECI (4)
+  ...buildOnlineItems("voter-eci", [
+    { slug: "new-voter-form6", title: "New Voter ID (Form 6)", description: "First-time citizen registration on ECI portal", price: 60, waitingTime: "3 Days" },
+    { slug: "voter-correction-form8", title: "Voter Correction / Shifting (Form 8)", description: "Change name, photo, DOB, or constituency address", price: 60, waitingTime: "3 Days" },
+    { slug: "e-epic-download", title: "e-EPIC Digital Voter Download", description: "Official digital voter ID card PDF download", price: 30, waitingTime: "15 Mins" },
+    { slug: "polling-booth-search", title: "Electoral Roll & Booth Search", description: "Find EPIC number, part number & polling station", price: 20, waitingTime: "10 Mins" },
+  ]),
+  // 6. Exams & Admissions (8): TG ITI, CPGET, DOST, SSC Results, Inter Results, RGUKT, EAMCET, ICET
+  ...buildOnlineItems("exams-admissions", [
+    { slug: "tg-iti", title: "TG ITI Admissions", description: "Telangana Government ITI counseling & trade options", price: 100, waitingTime: "1 Day", officialUrl: "https://iti.telangana.gov.in/" },
+    { slug: "cpget", title: "TG CPGET Application & Counseling", description: "Post-Graduate entrance exam form & web options", price: 120, waitingTime: "1 Day", officialUrl: "https://cpget.tsche.ac.in/" },
+    { slug: "dost", title: "DOST Degree Online Services", description: "TS degree college registration, PIN & seat allotment", price: 120, waitingTime: "1 Day", officialUrl: "https://dost.cgg.gov.in/" },
+    { slug: "ssc-results", title: "TS SSC (10th) Results & Memo", description: "Instant hall-ticket marks memo download & print", price: 30, waitingTime: "15 Mins", officialUrl: "https://results.bse.telangana.gov.in/" },
+    { slug: "inter-results", title: "TS Inter (11th/12th) Results & Memo", description: "TSBIE 1st/2nd year marks sheet & revaluation help", price: 30, waitingTime: "15 Mins", officialUrl: "https://tsbie.cgg.gov.in/" },
+    { slug: "rgukt", title: "RGUKT Basar IIIT Application", description: "6-year integrated B.Tech online admission filing", price: 150, waitingTime: "1 Day", officialUrl: "https://admissions.rgukt.ac.in/" },
+    { slug: "eamcet", title: "TG EAPCET / EAMCET Application", description: "Engineering/Pharmacy entrance & web options", price: 150, waitingTime: "1 Day", officialUrl: "https://eapcet.tsche.ac.in/" },
+    { slug: "icet", title: "TG ICET (MBA/MCA) Application", description: "Entrance registration, hall ticket & rank card", price: 150, waitingTime: "1 Day", officialUrl: "https://icet.tsche.ac.in/" },
+  ]),
+  // 7. TS Govt Schemes (3)
+  ...buildOnlineItems("ts-govt-schemes", [
+    { slug: "gruha-jyothi", title: "Gruha Jyothi (200 Units Free)", description: "Zero electricity bill scheme application/check", price: 50, waitingTime: "1 Day" },
+    { slug: "mahalakshmi", title: "Mahalakshmi / Gas ₹500 Subsidy", description: "LPG gas subsidy registration & KYC check", price: 50, waitingTime: "1 Day" },
+    { slug: "praja-palana", title: "Praja Palana Six Guarantees Status", description: "Application number status lookup & updates", price: 40, waitingTime: "1 Day" },
+  ]),
+  // 8. PM-Kisan (3)
+  ...buildOnlineItems("pm-kisan", [
+    { slug: "pmkisan-ekyc", title: "PM-Kisan e-KYC Verification", description: "Mandatory Aadhaar OTP / biometric farmer e-KYC", price: 50, waitingTime: "30 Mins" },
+    { slug: "pmkisan-new-reg", title: "New Farmer Registration", description: "Land seeding & PM-Kisan portal enrollment", price: 100, waitingTime: "2 Days" },
+    { slug: "pmkisan-status", title: "Installment & Beneficiary Status", description: "Track DBT payment credits & rejection reasons", price: 30, waitingTime: "15 Mins" },
+  ]),
+  // 9. TS Govt Employee Services (3)
+  ...buildOnlineItems("ts-employee", [
+    { slug: "ifmis-payslip", title: "IFMIS Monthly Pay Slip Download", description: "Employee ID pay slip & annual salary statement", price: 40, waitingTime: "30 Mins" },
+    { slug: "tsgli-status", title: "TSGLI Policy Bond & Loan Status", description: "State life insurance slip & statement download", price: 50, waitingTime: "1 Day" },
+    { slug: "gpf-statement", title: "GPF Annual Slip / CPS PRAN View", description: "Provident fund or NPS/CPS balance report", price: 50, waitingTime: "1 Day" },
+  ]),
+  // 10. Telangana Registration Dept (4)
+  ...buildOnlineItems("ts-registration", [
+    { slug: "ec-online", title: "IGRS Encumbrance Certificate Search", description: "Instant online EC property history search & PDF", price: 60, waitingTime: "1 Hour" },
+    { slug: "market-value", title: "Property Market Value Check", description: "Survey / Door number official guideline valuation", price: 40, waitingTime: "30 Mins" },
+    { slug: "deed-slot", title: "Deed Registration Slot Booking", description: "SRO challan generation & appointment booking", price: 150, waitingTime: "1 Day" },
+    { slug: "society-firm-reg", title: "Firm / Society Online Registration", description: "Partnership firm or society registration filing", price: 200, waitingTime: "3 Days" },
+  ]),
+  // 11. Student Services (4)
+  ...buildOnlineItems("student-services", [
+    { slug: "epass-scholarship", title: "TS ePASS Scholarship Fresh / Renewal", description: "Post-matric & pre-matric fee reimbursement filing", price: 100, waitingTime: "1 Day" },
+    { slug: "tgsrtc-buspass", title: "TGSRTC Student Bus Pass", description: "Online monthly/quarterly student pass application", price: 60, waitingTime: "1 Day", officialUrl: "https://online.tsrtcpass.in/" },
+    { slug: "abc-id", title: "ABC / APAAR Academic Bank ID", description: "DigiLocker student credit bank ID creation", price: 40, waitingTime: "30 Mins", officialUrl: "https://www.abc.gov.in/" },
+    { slug: "digilocker-setup", title: "DigiLocker Marks Memo Fetch", description: "Pull verified SSC/Inter/Degree records digitally", price: 40, waitingTime: "30 Mins", officialUrl: "https://www.digilocker.gov.in/" },
+  ]),
+  // 12. LPG Gas Bookings (3): Bharat, HP, Indane
+  ...buildOnlineItems("lpg-gas", [
+    { slug: "bharat-gas", title: "Bharat Gas Refill & e-KYC", description: "Domestic cylinder booking & subsidy KYC update", price: 30, waitingTime: "15 Mins", officialUrl: "https://ebharatgas.com/" },
+    { slug: "hp-gas", title: "HP Gas Refill & e-KYC", description: "HPCL Pay booking, transfer & KYC verification", price: 30, waitingTime: "15 Mins", officialUrl: "https://myhpgas.in/" },
+    { slug: "indane-gas", title: "Indane Gas Refill & e-KYC", description: "IndianOil cylinder booking & connection check", price: 30, waitingTime: "15 Mins", officialUrl: "https://cx.indianoil.in/" },
+  ]),
+  // 13. PAN Services (3)
+  ...buildOnlineItems("pan-services", [
+    { slug: "new-pan-49a", title: "New PAN Card (Form 49A / e-PAN)", description: "Physical + e-PAN fresh application via NSDL/UTIITSL", price: 180, waitingTime: "3 Days" },
+    { slug: "pan-correction", title: "PAN Correction / Reprint", description: "Update name, DOB, photo, signature or reprint card", price: 180, waitingTime: "3 Days" },
+    { slug: "pan-aadhaar-link", title: "PAN–Aadhaar Link Status & Filing", description: "Check compliance status or submit linking fee", price: 60, waitingTime: "1 Day", officialUrl: "https://www.incometax.gov.in/" },
+  ]),
+  // 14. Electricity Bills (2): NPDCL, TSSPDCL
+  ...buildOnlineItems("electricity-bills", [
+    { slug: "npdcl", title: "TGNPDCL Electricity Bill Payment", description: "Northern Power Distribution bill fetch & receipt", price: 20, waitingTime: "10 Mins", officialUrl: "https://tgnpdcl.com/" },
+    { slug: "tsspdcl", title: "TGSPDCL Electricity Bill Payment", description: "Southern Power Distribution bill fetch & receipt", price: 20, waitingTime: "10 Mins", officialUrl: "https://tgsouthernpower.org/" },
+  ]),
+  // 15. Municipal Corp (4)
+  ...buildOnlineItems("municipal-corp", [
+    { slug: "property-tax", title: "Property Tax Payment (PTIN)", description: "Fetch dues & pay GHMC / CDMA property tax", price: 30, waitingTime: "15 Mins" },
+    { slug: "hmwssb-water", title: "HMWSSB Water Bill / New Tap", description: "CAN water bill payment & new connection request", price: 40, waitingTime: "30 Mins", officialUrl: "https://www.hyderabadwater.gov.in/" },
+    { slug: "tgbpass", title: "TG-bPASS Building Permission", description: "Instant residential building approval filing", price: 300, waitingTime: "4 Days", officialUrl: "https://tgbpass.telangana.gov.in/" },
+    { slug: "self-assessment", title: "Vacant Land / Self Assessment", description: "New PTIN generation & tax revision support", price: 120, waitingTime: "2 Days" },
+  ]),
+  // 16. Civil Supplies & Ration (3)
+  ...buildOnlineItems("civil-supplies-online", [
+    { slug: "fsc-search", title: "FSC Ration Card Status Search", description: "Download family card details & ration shop code", price: 20, waitingTime: "10 Mins" },
+    { slug: "ration-ekyc", title: "Ration Member e-KYC Check", description: "Verify active status & Aadhaar linkage per member", price: 30, waitingTime: "30 Mins" },
+    { slug: "dealer-change", title: "Fair Price Shop Portability Info", description: "One Nation One Ration Card shop lookup", price: 30, waitingTime: "30 Mins" },
+  ]),
+  // 17. Social Security Aasara (3)
+  ...buildOnlineItems("aasara-online", [
+    { slug: "aasara-status", title: "Aasara / Cheyutha Pension Status", description: "Track approval & monthly disbursement history", price: 20, waitingTime: "15 Mins" },
+    { slug: "life-certificate", title: "Digital Life Certificate (Jeevan Pramaan)", description: "Annual biometric pensioner life certificate", price: 70, waitingTime: "1 Day", officialUrl: "https://jeevanpramaan.gov.in/" },
+    { slug: "pension-grievance", title: "Pension Hold / Bank Issue Grievance", description: "Resolve stopped pension or Aadhaar mismatch", price: 50, waitingTime: "2 Days" },
+  ]),
+  // 18. Labour Dept (3)
+  ...buildOnlineItems("labour-dept-online", [
+    { slug: "eshram-card", title: "e-Shram Unorganized Worker Card", description: "National UAN card creation & PDF print", price: 60, waitingTime: "30 Mins", officialUrl: "https://eshram.gov.in/" },
+    { slug: "shops-est-renewal", title: "Shops & Est. Annual Renewal", description: "Online fee challan & license certificate renewal", price: 120, waitingTime: "2 Days" },
+    { slug: "bocw-renewal", title: "BOCW Worker Card Renewal", description: "Construction worker insurance & welfare renewal", price: 80, waitingTime: "2 Days" },
+  ]),
+  // 19. Legal Metrology (3)
+  ...buildOnlineItems("legal-metrology", [
+    { slug: "weight-verification", title: "Weighing Scale Verification & Stamp", description: "Commercial balance annual stamping request", price: 150, waitingTime: "3 Days" },
+    { slug: "packer-reg", title: "Packaged Commodity Registration", description: "Rule 27 packer/manufacturer declaration filing", price: 250, waitingTime: "4 Days" },
+    { slug: "dealer-license", title: "Dealer / Repairer License Renewal", description: "Online Legal Metrology license renewal", price: 200, waitingTime: "3 Days" },
+  ]),
+  // 20. Fire Services NOC (2)
+  ...buildOnlineItems("fire-noc", [
+    { slug: "provisional-noc", title: "Provisional Fire NOC Application", description: "Pre-construction / commercial occupancy NOC filing", price: 250, waitingTime: "5 Days" },
+    { slug: "noc-renewal", title: "Fire Occupancy NOC Renewal", description: "Annual fire safety renewal submission & tracking", price: 200, waitingTime: "4 Days" },
+  ]),
+  // 21. Employment Exchange (3)
+  ...buildOnlineItems("employment-exchange", [
+    { slug: "new-registration", title: "Employment Exchange New Registration", description: "State graduate & diploma job seeker registration", price: 70, waitingTime: "1 Day" },
+    { slug: "exchange-renewal", title: "Employment Card Renewal", description: "Renew expiring employment exchange registration", price: 40, waitingTime: "1 Day" },
+    { slug: "ncs-portal", title: "National Career Service (NCS) ID", description: "Central job portal profile & resume upload", price: 50, waitingTime: "1 Day", officialUrl: "https://www.ncs.gov.in/" },
+  ]),
+  // 22. Agriculture & Farmers Welfare (4)
+  ...buildOnlineItems("agriculture-welfare", [
+    { slug: "rythu-bharosa", title: "Rythu Bharosa / Bandhu Status", description: "Check seasonal farmer investment credit status", price: 30, waitingTime: "15 Mins" },
+    { slug: "soil-health-card", title: "Soil Health Card Lookup", description: "Download district lab soil nutrient test report", price: 40, waitingTime: "1 Day", officialUrl: "https://soilhealth.dac.gov.in/" },
+    { slug: "crop-insurance", title: "Crop Insurance (PMFBY) Status", description: "Check policy enrollment & claim status", price: 60, waitingTime: "1 Day", officialUrl: "https://pmfby.gov.in/" },
+    { slug: "kisan-credit-info", title: "Seed / Tractor Subsidy Application", description: "Apply for state horticulture & equipment subsidy", price: 100, waitingTime: "2 Days" },
+  ]),
+];
+
+export const ALL_INITIAL_SERVICES: ServiceItem[] = [
+  ...MEESEVA_SERVICES,
+  ...ONLINE_WORKS_SERVICES,
+];

@@ -1,0 +1,94 @@
+import { NextResponse } from "next/server";
+import {
+  WA_SESSION_COOKIE_NAME,
+  getWhatsAppServerConfig,
+  isSecureRequest,
+  maskPhoneNumber,
+  normalizeIndianPhone,
+} from "@/lib/server/auth-config";
+import { getCustomerLoginByPhone } from "@/lib/server/customer-store";
+import { signSessionToken, verifyOtpChallenge } from "@/lib/server/otp-store";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+export async function POST(request: Request) {
+  let body: Record<string, unknown>;
+  try {
+    body = (await request.json()) as Record<string, unknown>;
+  } catch {
+    return NextResponse.json({ ok: false, error: "Invalid JSON payload." }, { status: 400 });
+  }
+
+  const challengeId = String(body.challengeId ?? "").trim();
+  const phone10 = normalizeIndianPhone(String(body.phone ?? ""));
+  const otp = String(body.otp ?? "").replace(/\D/g, "");
+
+  if (!challengeId || !phone10) {
+    return NextResponse.json(
+      { ok: false, error: "Missing OTP session. Please request a new OTP." },
+      { status: 400 }
+    );
+  }
+  if (otp.length !== 6) {
+    return NextResponse.json(
+      { ok: false, error: "Please enter the complete 6-digit OTP received on WhatsApp." },
+      { status: 400 }
+    );
+  }
+
+  const result = verifyOtpChallenge({ challengeId, phone: phone10, otp });
+  if (!result.ok) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: result.error,
+        remainingAttempts: result.remainingAttempts,
+      },
+      { status: 401 }
+    );
+  }
+
+  const config = getWhatsAppServerConfig();
+  const existing = getCustomerLoginByPhone(phone10);
+  const verifiedAt = new Date().toISOString();
+  const name = result.challenge.name || existing?.name || "";
+  const email = result.challenge.email || existing?.email || "";
+  const gender = result.challenge.gender || existing?.gender || "Male";
+
+  const token = signSessionToken({
+    phone: phone10,
+    name,
+    email,
+    gender,
+    metaAppId: config.metaAppId,
+    verifiedAt,
+    paymentVerified: false,
+  });
+
+  const response = NextResponse.json({
+    ok: true,
+    phoneVerified: true,
+    paymentVerified: false,
+    phone: phone10,
+    maskedPhone: maskPhoneNumber(phone10, config.defaultCountryCode),
+    name,
+    email,
+    gender,
+    verifiedAt,
+    metaAppId: config.metaAppId,
+    fixedFeeInr: config.fixedFeeInr,
+    merchantVpa: config.merchantVpa,
+    merchantName: config.merchantName,
+  });
+
+  response.cookies.set(WA_SESSION_COOKIE_NAME, token, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: isSecureRequest(request),
+    path: "/",
+    maxAge: 60 * 60 * 24,
+  });
+
+  return response;
+}
