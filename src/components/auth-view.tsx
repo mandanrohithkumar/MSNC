@@ -1,10 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  Check,
   CheckCircle2,
+  Copy,
   Eye,
   EyeOff,
   KeyRound,
@@ -13,15 +16,21 @@ import {
   MessageCircle,
   Moon,
   Phone,
+  RefreshCw,
   Shield,
   ShieldCheck,
   Sparkles,
   Sun,
   User,
 } from "lucide-react";
-import { SUPPORT_HOTLINE, isValidMobile } from "@/lib/constants";
+import { META_APP_ID, SUPPORT_HOTLINE, isValidMobile } from "@/lib/constants";
 import { usePortal } from "@/lib/portal-store";
-import type { GenderOption, Language, UserRole } from "@/lib/types";
+import type {
+  GenderOption,
+  Language,
+  RegisteredCustomerCredential,
+  UserRole,
+} from "@/lib/types";
 import { AuthWhatsAppPaymentFlow } from "./auth-whatsapp-payment-flow";
 import { MsnBrandLogo } from "./msn-brand-logo";
 
@@ -57,7 +66,144 @@ export function AuthView() {
   const [loginPassword, setLoginPassword] = useState("");
   const [showLoginPass, setShowLoginPass] = useState(false);
   const [loginError, setLoginError] = useState("");
+  const [loginBusy, setLoginBusy] = useState(false);
   const [signupNotice, setSignupNotice] = useState("");
+
+  // Customer Password Login -> Mandatory WhatsApp OTP 2-Step State
+  const [pendingLoginCustomer, setPendingLoginCustomer] =
+    useState<RegisteredCustomerCredential | null>(null);
+  const [loginOtpChallengeId, setLoginOtpChallengeId] = useState("");
+  const [loginOtpMaskedPhone, setLoginOtpMaskedPhone] = useState("");
+  const [loginOtpDeliveryMode, setLoginOtpDeliveryMode] = useState<"whatsapp" | "sandbox">(
+    "whatsapp"
+  );
+  const [loginOtpNotice, setLoginOtpNotice] = useState("");
+  const [loginSandboxOtp, setLoginSandboxOtp] = useState<string | null>(null);
+  const [loginOtpInput, setLoginOtpInput] = useState("");
+  const [loginOtpExpiresAtMs, setLoginOtpExpiresAtMs] = useState(0);
+  const [loginOtpResendCooldown, setLoginOtpResendCooldown] = useState(0);
+  const [loginOtpNowMs, setLoginOtpNowMs] = useState(() => Date.now());
+  const [loginOtpCopied, setLoginOtpCopied] = useState(false);
+  const [loginOtpMetaAppId, setLoginOtpMetaAppId] = useState(META_APP_ID);
+
+  useEffect(() => {
+    if (!pendingLoginCustomer) return;
+    setLoginOtpNowMs(Date.now());
+    const id = window.setInterval(() => {
+      setLoginOtpNowMs(Date.now());
+      setLoginOtpResendCooldown((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [pendingLoginCustomer]);
+
+  const clearPendingLoginOtp = () => {
+    setPendingLoginCustomer(null);
+    setLoginOtpChallengeId("");
+    setLoginOtpMaskedPhone("");
+    setLoginOtpNotice("");
+    setLoginSandboxOtp(null);
+    setLoginOtpInput("");
+    setLoginOtpExpiresAtMs(0);
+    setLoginOtpResendCooldown(0);
+    setLoginError("");
+  };
+
+  const sendOtpForCustomerLogin = async (registered: RegisteredCustomerCredential) => {
+    setLoginBusy(true);
+    setLoginError("");
+    try {
+      const phoneDigits = registered.phone.replace(/\D/g, "").slice(-10);
+      const res = await fetch("/api/auth/whatsapp/send-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          phone: phoneDigits,
+          name: registered.account.name,
+          email: registered.email,
+          gender: registered.gender,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        challengeId?: string;
+        maskedPhone?: string;
+        deliveryMode?: "whatsapp" | "sandbox";
+        expiresAt?: string;
+        resendAfterSeconds?: number;
+        sandboxOtp?: string;
+        notice?: string;
+        metaAppId?: string;
+      };
+      if (!res.ok || !data.ok || !data.challengeId) {
+        setLoginError(data.error ?? "Failed to send WhatsApp login OTP.");
+        return;
+      }
+
+      setPendingLoginCustomer(registered);
+      setLoginOtpChallengeId(data.challengeId);
+      setLoginOtpMaskedPhone(data.maskedPhone ?? `+91 ••••••${phoneDigits.slice(-4)}`);
+      setLoginOtpDeliveryMode(data.deliveryMode ?? "whatsapp");
+      setLoginOtpNotice(data.notice ?? "");
+      setLoginSandboxOtp(data.sandboxOtp ?? null);
+      setLoginOtpMetaAppId(data.metaAppId ?? META_APP_ID);
+      setLoginOtpInput("");
+      setLoginOtpExpiresAtMs(
+        data.expiresAt ? new Date(data.expiresAt).getTime() : Date.now() + 5 * 60 * 1000
+      );
+      setLoginOtpResendCooldown(data.resendAfterSeconds ?? 30);
+      setLoginOtpNowMs(Date.now());
+    } catch {
+      setLoginError("Network error sending WhatsApp OTP. Please try again.");
+    } finally {
+      setLoginBusy(false);
+    }
+  };
+
+  const handleVerifyLoginOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pendingLoginCustomer) return;
+    setLoginError("");
+
+    const cleanOtp = loginOtpInput.replace(/\D/g, "");
+    if (cleanOtp.length !== 6) {
+      setLoginError("Please enter the complete 6-digit OTP sent to your WhatsApp.");
+      return;
+    }
+
+    setLoginBusy(true);
+    try {
+      const phoneDigits = pendingLoginCustomer.phone.replace(/\D/g, "").slice(-10);
+      const res = await fetch("/api/auth/whatsapp/verify-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          challengeId: loginOtpChallengeId,
+          phone: phoneDigits,
+          otp: cleanOtp,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        setLoginError(data.error ?? "Invalid OTP. Access remains locked.");
+        return;
+      }
+
+      const verifiedCustomer = pendingLoginCustomer;
+      clearPendingLoginOtp();
+      signIn(
+        { ...verifiedCustomer.account, provider: "whatsapp_otp" },
+        "Customer Sign In (Password + WhatsApp OTP)"
+      );
+    } catch {
+      setLoginError("Network error verifying WhatsApp OTP.");
+    } finally {
+      setLoginBusy(false);
+    }
+  };
 
   // Forgot Password / 6-Digit Support OTP Reset State
   const [forgotMode, setForgotMode] = useState(false);
@@ -81,7 +227,7 @@ export function AuthView() {
   const [showConfirmPass, setShowConfirmPass] = useState(false);
   const [signupError, setSignupError] = useState("");
 
-  const handleLoginSubmit = (e: React.FormEvent) => {
+  const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoginError("");
 
@@ -95,7 +241,7 @@ export function AuthView() {
       return;
     }
 
-    // Strict Registered Customer check (ensures removed customers must Sign Up again)
+    // Strict Registered Customer check + mandatory WhatsApp OTP 2-step verification
     if (selectedRole === "customer") {
       const registered = findRegisteredAccount(trimmed);
       if (!registered) {
@@ -114,7 +260,7 @@ export function AuthView() {
         setLoginError("Incorrect password for this registered customer account.");
         return;
       }
-      signIn({ ...registered.account, provider: "credentials" }, "Customer Sign In");
+      await sendOtpForCustomerLogin(registered);
       return;
     }
 
@@ -285,6 +431,7 @@ export function AuthView() {
     }
     setMode(nextMode);
     setForgotMode(false);
+    clearPendingLoginOtp();
     setLoginError("");
     setSignupError("");
     setForgotError("");
@@ -546,8 +693,8 @@ export function AuthView() {
           {isCustomerRole && effectiveMode === "whatsapp_otp" && <AuthWhatsAppPaymentFlow />}
 
           {/* VIEW A: Log In */}
-          {effectiveMode === "login" && !forgotMode && (
-            <form onSubmit={handleLoginSubmit} className="mt-5 space-y-4 animate-fade-up">
+          {effectiveMode === "login" && !forgotMode && !pendingLoginCustomer && (
+            <form onSubmit={(e) => void handleLoginSubmit(e)} className="mt-5 space-y-4 animate-fade-up">
               {/* Soft Blue Info Callout Bar — visible ONLY for Customer */}
               {isCustomerRole && (
                 <div
@@ -644,8 +791,16 @@ export function AuthView() {
               )}
 
               {/* Primary Warm Orange-to-Amber Button */}
-              <button type="submit" className="app-submit-pill w-full !rounded-xl">
-                Sign in as {ROLE_BUTTON_LABEL[selectedRole]}
+              <button
+                type="submit"
+                disabled={loginBusy}
+                className="app-submit-pill w-full !rounded-xl disabled:opacity-65"
+              >
+                {loginBusy
+                  ? "Sending WhatsApp OTP..."
+                  : isCustomerRole
+                    ? "Verify Password & Send WhatsApp OTP"
+                    : `Sign in as ${ROLE_BUTTON_LABEL[selectedRole]}`}
                 <ArrowRight className="h-4 w-4" />
               </button>
 
@@ -664,6 +819,160 @@ export function AuthView() {
               )}
             </form>
           )}
+
+          {/* VIEW A-1: Customer Password Login — Mandatory WhatsApp OTP Verification */}
+          {isCustomerRole && effectiveMode === "login" && !forgotMode && pendingLoginCustomer && (() => {
+            const remSec = Math.max(0, Math.ceil((loginOtpExpiresAtMs - loginOtpNowMs) / 1000));
+            const mm = Math.floor(remSec / 60);
+            const ss = String(remSec % 60).padStart(2, "0");
+            return (
+              <form
+                onSubmit={(e) => void handleVerifyLoginOtp(e)}
+                className="mt-5 space-y-4 animate-fade-up"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={clearPendingLoginOtp}
+                    className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5" />
+                    <span>Back to Password</span>
+                  </button>
+                  <span className="font-mono text-xs font-bold text-[var(--text-primary)]">
+                    {loginOtpMaskedPhone}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-[11px]">
+                  <span className="inline-flex items-center gap-1.5 font-bold text-emerald-700 dark:text-emerald-300">
+                    <MessageCircle className="h-3.5 w-3.5" />
+                    Meta App ID: <span className="font-mono">{loginOtpMetaAppId}</span>
+                  </span>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                      loginOtpDeliveryMode === "whatsapp"
+                        ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-200"
+                        : "bg-amber-500/20 text-amber-700 dark:text-amber-300"
+                    }`}
+                  >
+                    {loginOtpDeliveryMode === "whatsapp" ? "WhatsApp Sent" : "Sandbox Mode"}
+                  </span>
+                </div>
+
+                {loginOtpDeliveryMode === "sandbox" ? (
+                  <div className="space-y-2 rounded-xl border border-amber-500/40 bg-amber-500/12 p-3 text-[11px] leading-relaxed text-amber-800 dark:text-amber-200">
+                    <div className="flex items-start gap-2">
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
+                      <span>{loginOtpNotice}</span>
+                    </div>
+                    {loginSandboxOtp && (
+                      <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/35 bg-[var(--bg-surface-strong)] px-3 py-2">
+                        <div>
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                            Localhost Sandbox OTP
+                          </p>
+                          <p className="font-mono text-lg font-extrabold tracking-[0.25em] text-amber-600 dark:text-amber-300">
+                            {loginSandboxOtp}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await navigator.clipboard.writeText(loginSandboxOtp);
+                            } catch {
+                              // ignore
+                            }
+                            setLoginOtpCopied(true);
+                            window.setTimeout(() => setLoginOtpCopied(false), 1800);
+                          }}
+                          className="portal-btn-secondary !h-8 !rounded-lg !px-2.5 !text-[11px]"
+                        >
+                          {loginOtpCopied ? (
+                            <Check className="h-3.5 w-3.5 text-emerald-500" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5" />
+                          )}
+                          <span>{loginOtpCopied ? "Copied" : "Copy"}</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="flex items-start gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-2.5 text-xs text-emerald-700 dark:text-emerald-300">
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>
+                      {loginOtpNotice ||
+                        "Enter the 6-digit OTP sent to your WhatsApp number to complete sign in."}
+                    </span>
+                  </div>
+                )}
+
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <label className="text-xs font-semibold text-[var(--text-secondary)]">
+                      Enter 6-Digit Login OTP <span className="text-rose-500">*</span>
+                    </label>
+                    <span
+                      className={`font-mono text-[11px] font-bold ${
+                        remSec === 0 ? "text-rose-500" : "text-emerald-500"
+                      }`}
+                    >
+                      {remSec === 0 ? "Expired" : `Expires ${mm}:${ss}`}
+                    </span>
+                  </div>
+                  <input
+                    required
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    value={loginOtpInput}
+                    onChange={(e) => {
+                      setLoginOtpInput(e.target.value.replace(/\D/g, "").slice(0, 6));
+                      setLoginError("");
+                    }}
+                    placeholder="••••••"
+                    className="portal-input !h-12 !rounded-xl text-center font-mono text-xl font-extrabold tracking-[0.45em]"
+                  />
+                </div>
+
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-[var(--text-muted)]">Didn&apos;t receive the OTP?</span>
+                  <button
+                    type="button"
+                    disabled={loginBusy || loginOtpResendCooldown > 0}
+                    onClick={() => void sendOtpForCustomerLogin(pendingLoginCustomer)}
+                    className="inline-flex items-center gap-1 font-bold text-amber-600 hover:underline disabled:cursor-not-allowed disabled:opacity-50 dark:text-amber-400"
+                  >
+                    <RefreshCw className="h-3 w-3" />
+                    <span>
+                      {loginOtpResendCooldown > 0
+                        ? `Resend in ${loginOtpResendCooldown}s`
+                        : "Resend OTP"}
+                    </span>
+                  </button>
+                </div>
+
+                {loginError && (
+                  <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-medium text-rose-500">
+                    {loginError}
+                  </p>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={loginBusy || loginOtpInput.length !== 6 || remSec === 0}
+                  className="app-submit-pill w-full !rounded-xl disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  <ShieldCheck className="h-4 w-4" />
+                  <span>{loginBusy ? "Verifying OTP..." : "Verify OTP & Sign In"}</span>
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+              </form>
+            );
+          })()}
 
           {/* VIEW A-2: Customer Forgot Password — Support Hotline 6-Digit OTP Verification */}
           {isCustomerRole && effectiveMode === "login" && forgotMode && (

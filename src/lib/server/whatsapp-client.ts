@@ -91,12 +91,17 @@ export async function sendWhatsAppOtpViaMeta(params: {
     const data = (await response.json().catch(() => ({}))) as GraphSuccessBody & GraphErrorBody;
 
     if (!response.ok) {
-      const msg = data.error?.message ?? `WhatsApp Graph API returned HTTP ${response.status}`;
+      const code = data.error?.code;
+      const baseMsg = data.error?.message ?? `WhatsApp Graph API returned HTTP ${response.status}`;
+      const friendlyMsg =
+        code === 131030
+          ? `${baseMsg}. In Meta Development/Test mode, add +${recipient} under WhatsApp → Step 1. Try it out → Recipient → Manage phone number list (App ID ${config.metaAppId}). To message any WhatsApp number, complete Step 2. Production setup with a real Business number & approved Authentication template.`
+          : `Meta WhatsApp API (App ID ${config.metaAppId}): ${baseMsg}`;
       return {
         ok: false,
         status: response.status >= 500 ? 502 : 400,
-        error: `Meta WhatsApp API (App ID ${config.metaAppId}): ${msg}`,
-        metaErrorCode: data.error?.code,
+        error: friendlyMsg,
+        metaErrorCode: code,
       };
     }
 
