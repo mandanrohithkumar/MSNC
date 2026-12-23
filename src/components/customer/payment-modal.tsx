@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Building2, CheckCircle2, CreditCard, QrCode, ShieldCheck } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { BANK_OPTIONS, CENTER_SUPPORT, formatINR } from "@/lib/constants";
@@ -28,18 +28,41 @@ export function PaymentModal({
   const [cvv, setCvv] = useState("");
   const [processing, setProcessing] = useState(false);
   const [error, setError] = useState("");
+  const [merchantVpa, setMerchantVpa] = useState(CENTER_SUPPORT.upiId);
+  const [merchantName, setMerchantName] = useState("MSN Communication");
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/auth/whatsapp/config", { cache: "no-store" })
+      .then((res) =>
+        res.ok
+          ? (res.json() as Promise<{ merchantVpa?: string; merchantName?: string }>)
+          : null
+      )
+      .then((data) => {
+        if (!active || !data) return;
+        if (data.merchantVpa) setMerchantVpa(data.merchantVpa);
+        if (data.merchantName) setMerchantName(data.merchantName);
+      })
+      .catch(() => {
+        // keep default
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   if (!application) return null;
 
-  const upiUri = `upi://pay?pa=${encodeURIComponent(
-    CENTER_SUPPORT.upiId
-  )}&pn=${encodeURIComponent("MSN Communication")}&am=${application.fee}&cu=INR&tn=${encodeURIComponent(
+  const upiUri = `upi://pay?pa=${encodeURIComponent(merchantVpa)}&pn=${encodeURIComponent(
+    merchantName
+  )}&am=${application.fee.toFixed(2)}&cu=INR&tr=${encodeURIComponent(
     application.id
-  )}`;
+  )}&tn=${encodeURIComponent(application.id)}`;
 
   const handlePay = () => {
     setError("");
-    let detail = CENTER_SUPPORT.upiId;
+    let detail = merchantVpa;
     if (method === "Net Banking") {
       detail = selectedBank;
     } else if (method === "Debit/Credit Card") {
@@ -135,7 +158,7 @@ export function PaymentModal({
               Scan with PhonePe, Google Pay, Paytm, or BHIM
             </p>
             <p className="mt-1 rounded-lg bg-[var(--bg-surface-strong)] px-3 py-1 font-mono text-xs text-emerald-400">
-              {CENTER_SUPPORT.upiId}
+              {merchantVpa}
             </p>
           </div>
         )}
