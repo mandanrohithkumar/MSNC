@@ -4,13 +4,19 @@ import {
   WA_SESSION_COOKIE_NAME,
   buildUpiUri,
   getWhatsAppServerConfig,
+  isSecureRequest,
 } from "@/lib/server/auth-config";
-import { createPaymentOrder, verifySessionToken } from "@/lib/server/otp-store";
+import {
+  ORDER_COOKIE_NAME,
+  createPaymentOrder,
+  signOrderCookie,
+  verifySessionToken,
+} from "@/lib/server/otp-store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function POST() {
+export async function POST(request: Request) {
   const cookieStore = await cookies();
   const session = verifySessionToken(cookieStore.get(WA_SESSION_COOKIE_NAME)?.value);
 
@@ -37,7 +43,7 @@ export async function POST() {
     orderId: order.orderId,
   });
 
-  return NextResponse.json({
+  const response = NextResponse.json({
     ok: true,
     orderId: order.orderId,
     amountInr: order.amountInr,
@@ -47,4 +53,15 @@ export async function POST() {
     upiUri,
     expiresAt: order.expiresAt,
   });
+
+  // Signed HttpOnly cookie keeps the server-locked order valid across Vercel serverless instances
+  response.cookies.set(ORDER_COOKIE_NAME, signOrderCookie(order), {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: isSecureRequest(request),
+    path: "/",
+    maxAge: 60 * 15,
+  });
+
+  return response;
 }

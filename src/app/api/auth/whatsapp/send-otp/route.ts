@@ -1,15 +1,18 @@
 import { NextResponse } from "next/server";
 import {
   getWhatsAppServerConfig,
+  isSecureRequest,
   isValidEmailOptional,
   maskPhoneNumber,
   normalizeIndianPhone,
 } from "@/lib/server/auth-config";
 import {
+  OTP_COOKIE_NAME,
   checkSendRateLimit,
   createOtpChallenge,
   generateNumericOtp,
   recordOtpSent,
+  signChallengeCookie,
 } from "@/lib/server/otp-store";
 import { sendWhatsAppOtpViaMeta } from "@/lib/server/whatsapp-client";
 import type { GenderOption } from "@/lib/types";
@@ -83,7 +86,7 @@ export async function POST(request: Request) {
     });
     recordOtpSent(phone10);
 
-    return NextResponse.json({
+    const response = NextResponse.json({
       ok: true,
       deliveryMode: "whatsapp",
       challengeId: challenge.challengeId,
@@ -94,6 +97,14 @@ export async function POST(request: Request) {
       messageId: sendResult.messageId,
       notice: "OTP sent to your WhatsApp number via Meta WhatsApp Business API.",
     });
+    response.cookies.set(OTP_COOKIE_NAME, signChallengeCookie(challenge.challenge), {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: isSecureRequest(request),
+      path: "/",
+      maxAge: config.otpExpirySeconds,
+    });
+    return response;
   }
 
   // Unconfigured WhatsApp API credentials
@@ -126,7 +137,7 @@ export async function POST(request: Request) {
     )}: ${otp} (Expires ${challenge.expiresAtIso})`
   );
 
-  return NextResponse.json({
+  const response = NextResponse.json({
     ok: true,
     deliveryMode: "sandbox",
     challengeId: challenge.challengeId,
@@ -138,4 +149,12 @@ export async function POST(request: Request) {
     missingEnvKeys: config.missingWhatsAppKeys,
     notice: `Localhost Sandbox Mode: Missing ${config.missingWhatsAppKeys.join(", ")} in .env.local, so no real WhatsApp message was sent yet. Add the missing value(s) and restart next dev to enable live Meta delivery.`,
   });
+  response.cookies.set(OTP_COOKIE_NAME, signChallengeCookie(challenge.challenge), {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: isSecureRequest(request),
+    path: "/",
+    maxAge: config.otpExpirySeconds,
+  });
+  return response;
 }

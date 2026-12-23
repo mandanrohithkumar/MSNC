@@ -8,7 +8,13 @@ import {
   isValidUtr,
 } from "@/lib/server/auth-config";
 import { getCustomerLoginByPhone, upsertCustomerLogin } from "@/lib/server/customer-store";
-import { markPaymentOrderPaid, signSessionToken, verifySessionToken } from "@/lib/server/otp-store";
+import {
+  ORDER_COOKIE_NAME,
+  markPaymentOrderPaid,
+  signSessionToken,
+  verifyOrderCookie,
+  verifySessionToken,
+} from "@/lib/server/otp-store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -77,12 +83,14 @@ export async function POST(request: Request) {
     );
   }
 
+  const fallbackOrder = verifyOrderCookie(cookieStore.get(ORDER_COOKIE_NAME)?.value);
   const paidResult = markPaymentOrderPaid({
     orderId,
     phone: session.phone,
     paymentMethod: METHOD_LABEL[rawMethod],
     upiId: upiId || undefined,
     utrNumber: utrNumber || undefined,
+    fallbackOrder,
   });
 
   if (!paidResult.ok) {
@@ -152,6 +160,7 @@ export async function POST(request: Request) {
     path: "/",
     maxAge: 60 * 60 * 24,
   });
+  response.cookies.delete(ORDER_COOKIE_NAME);
 
   return response;
 }

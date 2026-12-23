@@ -232,6 +232,59 @@ export function recordOtpSent(phone: string): void {
   rt.rateLimits!.set(phone, bucket);
 }
 
+export const OTP_COOKIE_NAME = "msn_wa_otp";
+export const ORDER_COOKIE_NAME = "msn_wa_order";
+
+export function signChallengeCookie(challenge: OtpChallenge): string {
+  const encoded = Buffer.from(JSON.stringify(challenge), "utf8").toString("base64url");
+  const sig = createHmac("sha256", getSecret()).update(encoded).digest("base64url");
+  return `${encoded}.${sig}`;
+}
+
+export function verifyChallengeCookie(token: string | undefined | null): OtpChallenge | null {
+  if (!token || typeof token !== "string") return null;
+  const parts = token.split(".");
+  if (parts.length !== 2) return null;
+  const [encoded, sig] = parts;
+  if (!encoded || !sig) return null;
+  const expectedSig = createHmac("sha256", getSecret()).update(encoded).digest("base64url");
+  if (!safeEqualString(sig, expectedSig)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as OtpChallenge;
+    if (!parsed || !parsed.challengeId || !parsed.phone || !parsed.otpHash || !parsed.salt) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function signOrderCookie(order: PaymentOrder): string {
+  const encoded = Buffer.from(JSON.stringify(order), "utf8").toString("base64url");
+  const sig = createHmac("sha256", getSecret()).update(encoded).digest("base64url");
+  return `${encoded}.${sig}`;
+}
+
+export function verifyOrderCookie(token: string | undefined | null): PaymentOrder | null {
+  if (!token || typeof token !== "string") return null;
+  const parts = token.split(".");
+  if (parts.length !== 2) return null;
+  const [encoded, sig] = parts;
+  if (!encoded || !sig) return null;
+  const expectedSig = createHmac("sha256", getSecret()).update(encoded).digest("base64url");
+  if (!safeEqualString(sig, expectedSig)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as PaymentOrder;
+    if (!parsed || !parsed.orderId || !parsed.phone || typeof parsed.amountInr !== "number") {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
 export function createOtpChallenge(input: {
   phone: string;
   name: string;
@@ -239,7 +292,7 @@ export function createOtpChallenge(input: {
   gender: GenderOption;
   otp: string;
   deliveryMode: "whatsapp" | "sandbox";
-}): { challengeId: string; expiresAtIso: string } {
+}): { challengeId: string; expiresAtIso: string; challenge: OtpChallenge } {
   const rt = getRuntime();
   const now = Date.now();
 
@@ -276,6 +329,7 @@ export function createOtpChallenge(input: {
   return {
     challengeId,
     expiresAtIso: new Date(expiresAt).toISOString(),
+    challenge,
   };
 }
 
@@ -289,11 +343,16 @@ export function verifyOtpChallenge(input: {
   challengeId: string;
   phone: string;
   otp: string;
+  fallbackChallenge?: OtpChallenge | null;
 }):
   | { ok: true; challenge: OtpChallenge }
   | { ok: false; error: string; remainingAttempts?: number } {
   const rt = getRuntime();
-  const challenge = rt.challenges!.get(input.challengeId);
+  let challenge = rt.challenges!.get(input.challengeId);
+  if (!challenge && input.fallbackChallenge && input.fallbackChallenge.challengeId === input.challengeId) {
+    challenge = input.fallbackChallenge;
+    rt.challenges!.set(challenge.challengeId, challenge);
+  }
 
   if (!challenge || challenge.phone !== input.phone) {
     return { ok: false, error: "Invalid OTP session. Please request a new OTP." };
@@ -404,11 +463,16 @@ export function markPaymentOrderPaid(input: {
   paymentMethod: "UPI QR" | "UPI ID" | "Web Payments";
   upiId?: string;
   utrNumber?: string;
+  fallbackOrder?: PaymentOrder | null;
 }):
   | { ok: true; order: PaymentOrder; alreadyPaid: boolean }
   | { ok: false; error: string; status: number } {
   const rt = getRuntime();
-  const order = rt.orders!.get(input.orderId);
+  let order = rt.orders!.get(input.orderId);
+  if (!order && input.fallbackOrder && input.fallbackOrder.orderId === input.orderId) {
+    order = input.fallbackOrder;
+    rt.orders!.set(order.orderId, order);
+  }
   if (!order) {
     return { ok: false, error: "Payment order not found. Please start checkout again.", status: 404 };
   }

@@ -1,3 +1,4 @@
+import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import {
   WA_SESSION_COOKIE_NAME,
@@ -7,7 +8,12 @@ import {
   normalizeIndianPhone,
 } from "@/lib/server/auth-config";
 import { getCustomerLoginByPhone } from "@/lib/server/customer-store";
-import { signSessionToken, verifyOtpChallenge } from "@/lib/server/otp-store";
+import {
+  OTP_COOKIE_NAME,
+  signSessionToken,
+  verifyChallengeCookie,
+  verifyOtpChallenge,
+} from "@/lib/server/otp-store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -37,7 +43,9 @@ export async function POST(request: Request) {
     );
   }
 
-  const result = verifyOtpChallenge({ challengeId, phone: phone10, otp });
+  const cookieStore = await cookies();
+  const fallbackChallenge = verifyChallengeCookie(cookieStore.get(OTP_COOKIE_NAME)?.value);
+  const result = verifyOtpChallenge({ challengeId, phone: phone10, otp, fallbackChallenge });
   if (!result.ok) {
     return NextResponse.json(
       {
@@ -89,6 +97,7 @@ export async function POST(request: Request) {
     path: "/",
     maxAge: 60 * 60 * 24,
   });
+  response.cookies.delete(OTP_COOKIE_NAME);
 
   return response;
 }

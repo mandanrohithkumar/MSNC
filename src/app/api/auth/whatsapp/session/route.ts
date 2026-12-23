@@ -5,7 +5,7 @@ import {
   getWhatsAppServerConfig,
   maskPhoneNumber,
 } from "@/lib/server/auth-config";
-import { verifySessionToken } from "@/lib/server/otp-store";
+import { ORDER_COOKIE_NAME, OTP_COOKIE_NAME, verifySessionToken } from "@/lib/server/otp-store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -49,5 +49,7 @@ export async function GET() {
 export async function DELETE() {
   const response = NextResponse.json({ ok: true });
   response.cookies.delete(WA_SESSION_COOKIE_NAME);
+  response.cookies.delete(OTP_COOKIE_NAME);
+  response.cookies.delete(ORDER_COOKIE_NAME);
   return response;
 }

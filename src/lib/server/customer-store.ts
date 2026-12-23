@@ -29,10 +29,14 @@ function readStoreFile(): CustomerStoreFile {
 }
 
 function writeStoreFile(store: CustomerStoreFile): void {
-  mkdirSync(DATA_DIR, { recursive: true });
-  const tmpPath = `${STORE_PATH}.${process.pid}.${Date.now()}.tmp`;
-  writeFileSync(tmpPath, JSON.stringify(store, null, 2), "utf8");
-  renameSync(tmpPath, STORE_PATH);
+  try {
+    mkdirSync(DATA_DIR, { recursive: true });
+    const tmpPath = `${STORE_PATH}.${process.pid}.${Date.now()}.tmp`;
+    writeFileSync(tmpPath, JSON.stringify(store, null, 2), "utf8");
+    renameSync(tmpPath, STORE_PATH);
+  } catch {
+    // Vercel serverless filesystem is read-only/ephemeral; client portal-store still persists the linked login
+  }
 }
 
 export function listCustomerLogins(): ServerCustomerLoginRecord[] {
