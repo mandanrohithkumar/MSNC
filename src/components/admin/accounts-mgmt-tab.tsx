@@ -524,7 +524,7 @@ export function AccountsMgmtTab() {
         <DirectoryStatCard
           label="REGISTERED CUSTOMERS"
           value={String(state.registeredAccounts.length)}
-          caption="Active customer accounts"
+          caption={`${Math.max(0, state.registeredAccounts.length - liveCustomersCount)} logged out · ${liveCustomersCount} active`}
           icon={<Users className="h-5 w-5" />}
           iconBgVar="--stat-purple-bg"
           iconTextVar="--stat-purple-text"
@@ -539,10 +539,10 @@ export function AccountsMgmtTab() {
           livePulse
         />
         <DirectoryStatCard
-          label="FACE BIOMETRICS LOGGED"
-          value={String(faceVerifiedCount)}
-          caption="Verified biometric snapshots"
-          icon={<ScanFace className="h-5 w-5" />}
+          label="LOGGED OUT / OFFLINE"
+          value={String(Math.max(0, state.registeredAccounts.length - liveCustomersCount))}
+          caption="Accounts saved & persistent"
+          icon={<Clock className="h-5 w-5" />}
           iconBgVar="--stat-amber-bg"
           iconTextVar="--stat-amber-text"
         />
@@ -671,8 +671,9 @@ export function AccountsMgmtTab() {
                   <th className="px-4 py-3.5">LOGIN ACCOUNT / USERNAME</th>
                   <th className="px-4 py-3.5">FULL NAME</th>
                   <th className="px-4 py-3.5">EMAIL ID</th>
-                  <th className="px-4 py-3.5">PHONE NUMBER</th>
-                  <th className="px-4 py-3.5">LAST LOGIN</th>
+                  <th className="px-4 py-3.5">PHONE NUMBER (+91)</th>
+                  <th className="px-4 py-3.5">CREATED DATE</th>
+                  <th className="px-4 py-3.5">STATUS / LAST LOGIN &amp; LOGOUT</th>
                   <th className="px-4 py-3.5 text-center">TOTAL LOGINS</th>
                   <th className="px-4 py-3.5 text-center">TOTAL LOGOUTS</th>
                   <th className="px-4 py-3.5 text-center">WORKS UPLOADED</th>
@@ -683,11 +684,11 @@ export function AccountsMgmtTab() {
                 {filteredCustomers.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={11}
+                      colSpan={12}
                       className="px-6 py-10 text-center text-sm text-[var(--text-muted)]"
                     >
                       {state.registeredAccounts.length === 0
-                        ? "No registered customer accounts remain. Customers must Sign Up / Register again to regain access."
+                        ? "No customer accounts registered yet. Verified OTP sign-ups will appear here in real time."
                         : "No customer accounts matched your search."}
                     </td>
                   </tr>
@@ -1050,7 +1051,9 @@ function CustomerRow({
         )}
       </td>
       <td className="px-4 py-3.5">
-        <p className="font-mono font-semibold text-[var(--text-primary)]">{cust.phone}</p>
+        <p className="font-mono font-semibold text-[var(--text-primary)]">
+          +91 {cust.phone.replace(/\D/g, "").slice(-10)}
+        </p>
         {cust.phoneVerified && (
           <span
             title={`Verified via Meta WhatsApp Business API · App ID ${cust.metaAppId ?? META_APP_ID}`}
@@ -1060,7 +1063,7 @@ function CustomerRow({
             WA Verified
           </span>
         )}
-        {cust.paymentStatus === "Paid" && typeof cust.paidAmountInr === "number" && (
+        {cust.paymentStatus === "Paid" && typeof cust.paidAmountInr === "number" && cust.paidAmountInr > 0 && (
           <span
             title={`${cust.paymentMethod ?? "UPI"}${cust.utrNumber ? ` · UTR ${cust.utrNumber}` : ""}${cust.lastTransactionId ? ` · ${cust.lastTransactionId}` : ""}`}
             className="mt-1 ml-1 inline-flex items-center gap-1 rounded-full bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold text-sky-600 dark:text-sky-300"
@@ -1076,21 +1079,29 @@ function CustomerRow({
           </p>
         )}
       </td>
+      <td className="px-4 py-3.5 text-[11px] text-[var(--text-secondary)]">
+        {cust.account.createdAt ? formatDateTime(cust.account.createdAt) : "—"}
+      </td>
       <td className="px-4 py-3.5">
         <div className="space-y-1">
           {cust.isOnline ? (
             <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-500">
               <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
-              LIVE NOW
+              Active / Logged In
             </span>
           ) : (
             <span className="inline-flex items-center gap-1 rounded-full bg-[var(--bg-elevated)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-muted)]">
               <Clock className="h-2.5 w-2.5" />
-              Offline
+              Logged Out
             </span>
           )}
           <p className="text-[11px] text-[var(--text-secondary)]">
-            {cust.lastLoginAt ? formatDateTime(cust.lastLoginAt) : "Never logged in"}
+            <span className="font-semibold text-[var(--text-muted)]">In:</span>{" "}
+            {cust.lastLoginAt ? formatDateTime(cust.lastLoginAt) : "Never"}
+          </p>
+          <p className="text-[11px] text-[var(--text-secondary)]">
+            <span className="font-semibold text-[var(--text-muted)]">Out:</span>{" "}
+            {cust.lastLogoutAt ? formatDateTime(cust.lastLogoutAt) : "—"}
           </p>
         </div>
       </td>

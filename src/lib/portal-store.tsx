@@ -112,6 +112,7 @@ interface PortalContextValue {
   signIn: (user: UserAccount, viaLabel?: string) => void;
   completeWhatsAppOtpLogin: (input: {
     customerLogin: ServerCustomerLoginRecord;
+    switchEmailConfirmed?: boolean;
     transaction?: {
       id: string;
       orderId: string;
@@ -123,6 +124,7 @@ interface PortalContextValue {
       paidAt: string;
     };
   }) => void;
+  findCustomerByPhone: (phone: string) => RegisteredCustomerCredential | null;
   syncServerCustomerLogins: (records: ServerCustomerLoginRecord[]) => void;
   registerCustomer: (input: {
     email: string;
@@ -528,18 +530,26 @@ function safeWriteAppState(nextState: PortalState): { ok: boolean; error?: strin
   }
 }
 
+function normalizeCustomerPhoneKey(phone: string): string {
+  return String(phone ?? "").replace(/\D/g, "").slice(-10);
+}
+
 function mergeCustomerPools(
   primary: RegisteredCustomerCredential[],
   secondary: RegisteredCustomerCredential[]
 ): RegisteredCustomerCredential[] {
   const map = new Map<string, RegisteredCustomerCredential>();
+  const keyOf = (acc: RegisteredCustomerCredential) => {
+    const p = normalizeCustomerPhoneKey(acc.phone || acc.account?.phone || "");
+    return p.length === 10 ? `p:${p}` : `e:${acc.email.toLowerCase()}`;
+  };
   for (const acc of secondary) {
     const norm = normalizeRegisteredAccount(acc);
-    map.set(norm.email.toLowerCase(), norm);
+    map.set(keyOf(norm), norm);
   }
   for (const acc of primary) {
     const norm = normalizeRegisteredAccount(acc);
-    map.set(norm.email.toLowerCase(), norm);
+    map.set(keyOf(norm), norm);
   }
   return Array.from(map.values());
 }
@@ -1069,6 +1079,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
   const completeWhatsAppOtpLogin = useCallback(
     (input: {
       customerLogin: ServerCustomerLoginRecord;
+      switchEmailConfirmed?: boolean;
       transaction?: {
         id: string;
         orderId: string;
@@ -1085,6 +1096,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       const now = new Date().toISOString();
       const phone10 = rec.phone.replace(/\D/g, "").slice(-10);
       const emailLower = rec.email.trim().toLowerCase();
+      const isPlaceholderEmail = emailLower.endsWith("@whatsapp.msnportal.local");
       const words = rec.name.split(/\s+/).filter(Boolean);
       const initials =
         words.length >= 2
@@ -1114,32 +1126,44 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       writeSessionToStorage(linkedAccount);
 
       setState((prev) => {
+        // Primary key is strictly the verified 10-digit phone number
         const existingIdx = prev.registeredAccounts.findIndex(
-          (acc) =>
-            acc.account.id === rec.id ||
-            acc.phone.replace(/\D/g, "").slice(-10) === phone10 ||
-            acc.email.toLowerCase() === emailLower
+          (acc) => normalizeCustomerPhoneKey(acc.phone || acc.account.phone) === phone10
         );
         const existing = existingIdx >= 0 ? prev.registeredAccounts[existingIdx] : null;
+        const existingEmail = existing?.email.trim().toLowerCase() ?? "";
+        const existingHasRealEmail =
+          Boolean(existingEmail) && !existingEmail.endsWith("@whatsapp.msnportal.local");
+
+        const finalEmail =
+          existing && existingHasRealEmail && (!input.switchEmailConfirmed || isPlaceholderEmail)
+            ? existingEmail
+            : emailLower;
+        const finalName = existing
+          ? rec.name && !rec.name.startsWith("Citizen ")
+            ? rec.name
+            : existing.account.name
+          : rec.name;
+
         const resolvedAccount: UserAccount = existing
           ? {
               ...existing.account,
-              name: rec.name || existing.account.name,
-              email: emailLower || existing.account.email,
+              name: finalName,
+              email: finalEmail,
               phone: phone10,
               gender: rec.gender ?? existing.account.gender,
               provider: "whatsapp_otp",
             }
           : linkedAccount;
 
-        // Keep session storage aligned if linked to an existing customer account ID
-        if (existing && resolvedAccount.id !== linkedAccount.id) {
+        // Keep session storage aligned with the existing phone-linked account ID
+        if (existing) {
           writeSessionToStorage(resolvedAccount);
         }
 
         const mergedEntry: RegisteredCustomerCredential = {
           ...(existing ?? {
-            email: emailLower,
+            email: finalEmail,
             phone: phone10,
             gender: rec.gender,
             password: "",
@@ -1496,6 +1520,23 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       return (
         matchCustomerAccount(state.registeredAccounts, identifier) ??
         matchCustomerAccount(readUsersFromStorage()?.customers ?? [], identifier)
+      );
+    },
+    [state.registeredAccounts]
+  );
+
+  const findCustomerByPhone = useCallback(
+    (phone: string): RegisteredCustomerCredential | null => {
+      const phone10 = normalizeCustomerPhoneKey(phone);
+      if (phone10.length !== 10) return null;
+      const fromMem = state.registeredAccounts.find(
+        (acc) => normalizeCustomerPhoneKey(acc.phone || acc.account.phone) === phone10
+      );
+      if (fromMem) return fromMem;
+      const disk = readUsersFromStorage()?.customers ?? [];
+      return (
+        disk.find((acc) => normalizeCustomerPhoneKey(acc.phone || acc.account.phone) === phone10) ??
+        null
       );
     },
     [state.registeredAccounts]
@@ -2137,15 +2178,21 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     }
 
     setState((prev) => {
+      const nowIso = new Date().toISOString();
       const leaving = prev.currentUser;
       const emailLower = leaving?.email.toLowerCase() ?? "";
+      const phone10 = normalizeCustomerPhoneKey(leaving?.phone ?? "");
       const nextRegistered =
         leaving?.role === "customer"
           ? prev.registeredAccounts.map((acc) =>
-              acc.account.id === leaving.id || acc.email.toLowerCase() === emailLower
+              acc.account.id === leaving.id ||
+              (phone10.length === 10 &&
+                normalizeCustomerPhoneKey(acc.phone || acc.account.phone) === phone10) ||
+              acc.email.toLowerCase() === emailLower
                 ? {
                     ...acc,
                     isOnline: false,
+                    lastLogoutAt: nowIso,
                     totalLogouts: (acc.totalLogouts ?? 0) + 1,
                   }
                 : acc
@@ -3342,6 +3389,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       setLanguage,
       signIn,
       completeWhatsAppOtpLogin,
+      findCustomerByPhone,
       syncServerCustomerLogins,
       registerCustomer,
       findRegisteredAccount,
@@ -3393,6 +3441,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       setLanguage,
       signIn,
       completeWhatsAppOtpLogin,
+      findCustomerByPhone,
       syncServerCustomerLogins,
       registerCustomer,
       findRegisteredAccount,

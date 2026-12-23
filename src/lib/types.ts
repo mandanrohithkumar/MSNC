@@ -118,6 +118,7 @@ export interface RegisteredCustomerCredential {
   username?: string;
   isOnline?: boolean;
   lastLoginAt?: string | null;
+  lastLogoutAt?: string | null;
   totalLogins?: number;
   totalLogouts?: number;
   faceVerified?: boolean;
