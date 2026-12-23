@@ -9,7 +9,6 @@ import {
   CheckCircle2,
   Copy,
   Mail,
-  MessageCircle,
   RefreshCw,
   ShieldCheck,
   Smartphone,
@@ -19,7 +18,7 @@ import { META_APP_ID } from "@/lib/constants";
 import { usePortal } from "@/lib/portal-store";
 import type { RegisteredCustomerCredential } from "@/lib/types";
 
-type FlowStep = "phone" | "otp";
+type FlowStep = "phone" | "create_account" | "otp";
 
 interface PublicConfig {
   metaAppId: string;
@@ -56,25 +55,22 @@ function isPlaceholderEmail(email: string): boolean {
   return !email.trim() || email.trim().toLowerCase().endsWith("@whatsapp.msnportal.local");
 }
 
-interface AuthWhatsAppPaymentFlowProps {
-  intent?: "login" | "signup";
-}
-
-export function AuthWhatsAppPaymentFlow({ intent = "login" }: AuthWhatsAppPaymentFlowProps) {
+export function AuthWhatsAppPaymentFlow() {
   const { completeWhatsAppOtpLogin, findCustomerByPhone } = usePortal();
 
   const [config, setConfig] = useState<PublicConfig>({
     metaAppId: META_APP_ID,
     whatsappConfigured: false,
-    deliveryMode: "sandbox",
+    deliveryMode: "whatsapp",
     otpExpirySeconds: 300,
     resendCooldownSeconds: 30,
   });
 
   const [step, setStep] = useState<FlowStep>("phone");
+  const [phone, setPhone] = useState("");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [phone, setPhone] = useState("");
+  const [isExistingUserFlow, setIsExistingUserFlow] = useState(false);
 
   // Phone-to-Email conflict confirmation state
   const [emailConflict, setEmailConflict] = useState<EmailConflictState | null>(null);
@@ -122,49 +118,23 @@ export function AuthWhatsAppPaymentFlow({ intent = "login" }: AuthWhatsAppPaymen
 
   const otpRemainingSec = Math.max(0, Math.ceil((otpExpiresAtMs - nowMs) / 1000));
 
-  const requestOtp = async (confirmedSwitch = false) => {
-    setError("");
-    const phoneDigits = phone.replace(/\D/g, "");
-    const cleanName = name.trim();
-    const cleanEmail = email.trim().toLowerCase();
-
-    if (!/^[6-9]\d{9}$/.test(phoneDigits)) {
-      setError("Enter a valid 10-digit Indian mobile number starting with 6–9.");
-      return;
-    }
-    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      setError("Please enter a valid Email ID.");
-      return;
-    }
-
-    // Phone-to-email conflict check (phone number is the primary account key)
-    const existing = findCustomerByPhone(phoneDigits);
-    if (
-      existing &&
-      cleanEmail &&
-      !isPlaceholderEmail(existing.email) &&
-      existing.email.trim().toLowerCase() !== cleanEmail &&
-      !confirmedSwitch &&
-      !switchEmailConfirmed
-    ) {
-      setEmailConflict({
-        existingCustomer: existing,
-        existingEmail: existing.email.trim().toLowerCase(),
-        maskedEmail: maskEmailAddress(existing.email),
-        enteredEmail: cleanEmail,
-      });
-      return;
-    }
-
+  const sendOtp = async (params: {
+    phoneDigits: string;
+    fullName: string;
+    emailAddress: string;
+    existingFlow: boolean;
+    confirmedSwitch?: boolean;
+  }) => {
     setBusy(true);
+    setError("");
     try {
       const res = await fetch("/api/auth/whatsapp/send-otp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          phone: phoneDigits,
-          name: cleanName,
-          email: cleanEmail,
+          phone: params.phoneDigits,
+          name: params.fullName,
+          email: params.emailAddress,
         }),
       });
       const data = (await res.json().catch(() => ({}))) as {
@@ -184,8 +154,10 @@ export function AuthWhatsAppPaymentFlow({ intent = "login" }: AuthWhatsAppPaymen
         return;
       }
 
+      setIsExistingUserFlow(params.existingFlow);
+      if (params.confirmedSwitch) setSwitchEmailConfirmed(true);
       setChallengeId(data.challengeId);
-      setMaskedPhone(data.maskedPhone ?? `+91 ••••••${phoneDigits.slice(-4)}`);
+      setMaskedPhone(data.maskedPhone ?? `+91 ••••••${params.phoneDigits.slice(-4)}`);
       setDeliveryMode(data.deliveryMode ?? "whatsapp");
       setDeliveryNotice(data.notice ?? "");
       setSandboxOtp(data.sandboxOtp ?? null);
@@ -203,22 +175,105 @@ export function AuthWhatsAppPaymentFlow({ intent = "login" }: AuthWhatsAppPaymen
     }
   };
 
-  const handleSendOtpSubmit = (e: React.FormEvent) => {
+  // STEP 1: Phone Number Check -> Smart Route (Existing -> OTP directly | New -> Create Account)
+  const handleContinuePhone = async (e: React.FormEvent) => {
     e.preventDefault();
-    void requestOtp(false);
+    setError("");
+    const phoneDigits = phone.replace(/\D/g, "");
+    if (!/^[6-9]\d{9}$/.test(phoneDigits)) {
+      setError("Enter a valid 10-digit Indian mobile number starting with 6–9.");
+      return;
+    }
+
+    const existing = findCustomerByPhone(phoneDigits);
+    if (existing) {
+      // Existing phone number -> skip Create Account, go straight to OTP verification
+      setName(existing.account.name);
+      setEmail(existing.email);
+      setSwitchEmailConfirmed(false);
+      await sendOtp({
+        phoneDigits,
+        fullName: existing.account.name,
+        emailAddress: isPlaceholderEmail(existing.email) ? "" : existing.email,
+        existingFlow: true,
+      });
+      return;
+    }
+
+    // New phone number -> show Create Account screen (Full Name + Email ID only)
+    setName("");
+    setEmail("");
+    setIsExistingUserFlow(false);
+    setSwitchEmailConfirmed(false);
+    setEmailConflict(null);
+    setStep("create_account");
   };
 
-  const handleConfirmSwitchEmail = () => {
+  // STEP 2: New Number -> Create Account Submit (Full Name + Email ID) -> Send OTP
+  const handleCreateAccountSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+
+    const phoneDigits = phone.replace(/\D/g, "");
+    const cleanName = name.trim();
+    const cleanEmail = email.trim().toLowerCase();
+
+    if (cleanName.length < 2) {
+      setError("Please enter your Full Name.");
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setError("Please enter a valid Email ID.");
+      return;
+    }
+
+    // Guard: if this phone number is already paired with a different email, block overwrite & warn
+    const existing = findCustomerByPhone(phoneDigits);
+    if (
+      existing &&
+      !isPlaceholderEmail(existing.email) &&
+      existing.email.trim().toLowerCase() !== cleanEmail &&
+      !switchEmailConfirmed
+    ) {
+      setEmailConflict({
+        existingCustomer: existing,
+        existingEmail: existing.email.trim().toLowerCase(),
+        maskedEmail: maskEmailAddress(existing.email),
+        enteredEmail: cleanEmail,
+      });
+      return;
+    }
+
+    await sendOtp({
+      phoneDigits,
+      fullName: cleanName,
+      emailAddress: cleanEmail,
+      existingFlow: Boolean(existing),
+      confirmedSwitch: switchEmailConfirmed,
+    });
+  };
+
+  const handleConfirmSwitchEmail = async () => {
+    if (!emailConflict) return;
+    const phoneDigits = phone.replace(/\D/g, "");
+    const entered = emailConflict.enteredEmail;
     setEmailConflict(null);
     setSwitchEmailConfirmed(true);
-    void requestOtp(true);
+    await sendOtp({
+      phoneDigits,
+      fullName: name.trim() || emailConflict.existingCustomer.account.name,
+      emailAddress: entered,
+      existingFlow: true,
+      confirmedSwitch: true,
+    });
   };
 
-  const handleUseExistingOrOtherEmail = () => {
+  const handleUseOtherEmail = () => {
     setEmailConflict(null);
     setSwitchEmailConfirmed(false);
   };
 
+  // STEP 3: OTP Verification -> Login (existing) or Create Account + Login (new)
   const handleVerifyOtpSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
@@ -267,7 +322,12 @@ export function AuthWhatsAppPaymentFlow({ intent = "login" }: AuthWhatsAppPaymen
             ? existingByPhone.email
             : enteredEmail || data.email || `${resolvedPhone}@whatsapp.msnportal.local`;
       const resolvedName =
-        name.trim() || existingByPhone?.account.name || data.name || `Citizen ${resolvedPhone.slice(-4)}`;
+        (isExistingUserFlow
+          ? existingByPhone?.account.name
+          : name.trim()) ||
+        existingByPhone?.account.name ||
+        data.name ||
+        `Citizen ${resolvedPhone.slice(-4)}`;
 
       completeWhatsAppOtpLogin({
         switchEmailConfirmed,
@@ -306,6 +366,7 @@ export function AuthWhatsAppPaymentFlow({ intent = "login" }: AuthWhatsAppPaymen
     setSandboxOtp(null);
     setEmailConflict(null);
     setSwitchEmailConfirmed(false);
+    setIsExistingUserFlow(false);
     setStep("phone");
     try {
       await fetch("/api/auth/whatsapp/session", { method: "DELETE" });
@@ -325,84 +386,12 @@ export function AuthWhatsAppPaymentFlow({ intent = "login" }: AuthWhatsAppPaymen
   };
 
   return (
-    <div className="mt-5 space-y-4 animate-fade-up">
-      {/* 2-Step Indicator: 1. PHONE -> 2. OTP */}
-      <div className="grid grid-cols-2 gap-1.5 text-[10px] font-bold uppercase tracking-wider">
-        {(
-          [
-            { id: "phone", label: "1. Phone" },
-            { id: "otp", label: "2. OTP" },
-          ] as Array<{ id: FlowStep; label: string }>
-        ).map((item, idx) => {
-          const stepIndex = step === "phone" ? 0 : 1;
-          const isDone = idx < stepIndex;
-          const isCurrent = item.id === step;
-          return (
-            <div
-              key={item.id}
-              className={`flex items-center justify-center gap-1 rounded-xl border px-2 py-2 text-center transition ${
-                isCurrent
-                  ? "border-amber-400 bg-amber-500/15 text-amber-700 dark:text-amber-300"
-                  : isDone
-                    ? "border-emerald-500/40 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300"
-                    : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)]"
-              }`}
-            >
-              {isDone && <CheckCircle2 className="h-3 w-3 shrink-0" />}
-              <span className="truncate">{item.label}</span>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* STEP 1: Minimal Fields Only (Full Name, Email ID, 10-digit Phone Number) */}
+    <div className="mt-6 space-y-4 animate-fade-up">
+      {/* INITIAL SCREEN: Phone Number Check Only */}
       {step === "phone" && (
-        <form onSubmit={handleSendOtpSubmit} className="space-y-3.5 animate-fade-up">
-          {/* Full Name */}
+        <form onSubmit={(e) => void handleContinuePhone(e)} className="space-y-4 animate-fade-up">
           <div>
-            <label className="mb-1 block text-xs font-semibold text-[var(--text-secondary)]">
-              Full Name
-            </label>
-            <div className="relative">
-              <input
-                type="text"
-                value={name}
-                onChange={(e) => {
-                  setName(e.target.value);
-                  setError("");
-                }}
-                placeholder="Enter your full name"
-                className="portal-input !h-11 !rounded-xl !pr-10"
-              />
-              <User className="pointer-events-none absolute top-1/2 right-3.5 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
-            </div>
-          </div>
-
-          {/* Email ID */}
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-[var(--text-secondary)]">
-              Email ID
-            </label>
-            <div className="relative">
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => {
-                  setEmail(e.target.value);
-                  setSwitchEmailConfirmed(false);
-                  setEmailConflict(null);
-                  setError("");
-                }}
-                placeholder="you@example.com"
-                className="portal-input !h-11 !rounded-xl !pr-10"
-              />
-              <Mail className="pointer-events-none absolute top-1/2 right-3.5 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
-            </div>
-          </div>
-
-          {/* 10-digit Phone Number (+91) */}
-          <div>
-            <div className="mb-1 flex items-center justify-between gap-2">
+            <div className="mb-1.5 flex items-center justify-between gap-2">
               <label className="text-xs font-semibold text-[var(--text-secondary)]">
                 Phone Number <span className="text-rose-500">*</span>
               </label>
@@ -415,24 +404,23 @@ export function AuthWhatsAppPaymentFlow({ intent = "login" }: AuthWhatsAppPaymen
               </span>
             </div>
             <div className="flex items-center gap-2">
-              <span className="flex h-11 shrink-0 items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 font-mono text-xs font-bold text-[var(--text-secondary)]">
+              <span className="flex h-12 shrink-0 items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 font-mono text-sm font-bold text-[var(--text-secondary)]">
                 +91
               </span>
               <div className="relative flex-1">
                 <input
                   required
+                  autoFocus
                   type="tel"
                   inputMode="numeric"
                   maxLength={10}
                   value={phone}
                   onChange={(e) => {
                     setPhone(e.target.value.replace(/\D/g, "").slice(0, 10));
-                    setSwitchEmailConfirmed(false);
-                    setEmailConflict(null);
                     setError("");
                   }}
-                  placeholder="10-digit WhatsApp number"
-                  className="portal-input !h-11 !rounded-xl !pr-10 font-mono"
+                  placeholder="Enter 10-digit WhatsApp number"
+                  className="portal-input !h-12 !rounded-xl !pr-10 font-mono text-sm"
                 />
                 <Smartphone className="pointer-events-none absolute top-1/2 right-3.5 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
               </div>
@@ -450,22 +438,101 @@ export function AuthWhatsAppPaymentFlow({ intent = "login" }: AuthWhatsAppPaymen
             disabled={busy}
             className="app-submit-pill w-full !rounded-xl disabled:opacity-65"
           >
-            <MessageCircle className="h-4 w-4" />
-            <span>
-              {busy
-                ? "Sending OTP..."
-                : intent === "signup"
-                  ? "Send OTP to Create Account"
-                  : "Send OTP via WhatsApp"}
-            </span>
+            <span>{busy ? "Checking & Sending OTP..." : "Continue"}</span>
             <ArrowRight className="h-4 w-4" />
           </button>
         </form>
       )}
 
-      {/* STEP 2: OTP Verification -> Restore or Create Account */}
+      {/* NEW NUMBER: Create Account (Title + Full Name + Email ID + Submit) */}
+      {step === "create_account" && (
+        <form
+          onSubmit={(e) => void handleCreateAccountSubmit(e)}
+          className="space-y-4 animate-fade-up"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => void resetToPhone()}
+              className="inline-flex items-center gap-1 text-xs font-bold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>Change Number</span>
+            </button>
+            <span className="font-mono text-xs font-semibold text-[var(--text-muted)]">
+              +91 {phone}
+            </span>
+          </div>
+
+          <div className="text-center">
+            <h2 className="text-lg font-extrabold tracking-tight text-[var(--text-primary)]">
+              Create Account
+            </h2>
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-[var(--text-secondary)]">
+              Full Name <span className="text-rose-500">*</span>
+            </label>
+            <div className="relative">
+              <input
+                required
+                autoFocus
+                type="text"
+                value={name}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  setError("");
+                }}
+                placeholder="Enter your full name"
+                className="portal-input !h-11 !rounded-xl !pr-10"
+              />
+              <User className="pointer-events-none absolute top-1/2 right-3.5 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-[var(--text-secondary)]">
+              Email ID <span className="text-rose-500">*</span>
+            </label>
+            <div className="relative">
+              <input
+                required
+                type="email"
+                value={email}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  setSwitchEmailConfirmed(false);
+                  setEmailConflict(null);
+                  setError("");
+                }}
+                placeholder="you@example.com"
+                className="portal-input !h-11 !rounded-xl !pr-10"
+              />
+              <Mail className="pointer-events-none absolute top-1/2 right-3.5 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
+            </div>
+          </div>
+
+          {error && (
+            <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-medium text-rose-500">
+              {error}
+            </p>
+          )}
+
+          <button
+            type="submit"
+            disabled={busy}
+            className="app-submit-pill w-full !rounded-xl disabled:opacity-65"
+          >
+            <span>{busy ? "Sending OTP..." : "Submit"}</span>
+            <ArrowRight className="h-4 w-4" />
+          </button>
+        </form>
+      )}
+
+      {/* OTP VERIFICATION STEP (Direct for existing number, or after Submit for new number) */}
       {step === "otp" && (
-        <form onSubmit={handleVerifyOtpSubmit} className="space-y-3.5 animate-fade-up">
+        <form onSubmit={(e) => void handleVerifyOtpSubmit(e)} className="space-y-4 animate-fade-up">
           <div className="flex items-center justify-between gap-2">
             <button
               type="button"
@@ -476,7 +543,7 @@ export function AuthWhatsAppPaymentFlow({ intent = "login" }: AuthWhatsAppPaymen
               <span>Change Number</span>
             </button>
             <span className="font-mono text-xs font-bold text-[var(--text-primary)]">
-              {maskedPhone}
+              +91 {phone}
             </span>
           </div>
 
@@ -490,7 +557,7 @@ export function AuthWhatsAppPaymentFlow({ intent = "login" }: AuthWhatsAppPaymen
                 <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/35 bg-[var(--bg-surface-strong)] px-3 py-2">
                   <div>
                     <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                      Localhost Sandbox OTP (enter below)
+                      Localhost Sandbox OTP
                     </p>
                     <p className="font-mono text-lg font-extrabold tracking-[0.25em] text-amber-600 dark:text-amber-300">
                       {sandboxOtp}
@@ -514,14 +581,17 @@ export function AuthWhatsAppPaymentFlow({ intent = "login" }: AuthWhatsAppPaymen
           ) : (
             <div className="flex items-start gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-2.5 text-xs text-emerald-700 dark:text-emerald-300">
               <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-              <span>{deliveryNotice || "OTP delivered to your WhatsApp messages."}</span>
+              <span>
+                Enter the 6-digit OTP sent to{" "}
+                <strong className="font-mono">{maskedPhone}</strong> on WhatsApp.
+              </span>
             </div>
           )}
 
           <div>
             <div className="mb-1.5 flex items-center justify-between gap-2">
               <label className="text-xs font-semibold text-[var(--text-secondary)]">
-                Enter 6-Digit OTP <span className="text-rose-500">*</span>
+                6-Digit OTP <span className="text-rose-500">*</span>
               </label>
               <span
                 className={`font-mono text-[11px] font-bold ${
@@ -533,6 +603,7 @@ export function AuthWhatsAppPaymentFlow({ intent = "login" }: AuthWhatsAppPaymen
             </div>
             <input
               required
+              autoFocus
               type="text"
               inputMode="numeric"
               autoComplete="one-time-code"
@@ -552,7 +623,15 @@ export function AuthWhatsAppPaymentFlow({ intent = "login" }: AuthWhatsAppPaymen
             <button
               type="button"
               disabled={busy || resendCooldown > 0}
-              onClick={() => void requestOtp(switchEmailConfirmed)}
+              onClick={() =>
+                void sendOtp({
+                  phoneDigits: phone.replace(/\D/g, ""),
+                  fullName: name.trim(),
+                  emailAddress: isPlaceholderEmail(email) ? "" : email.trim().toLowerCase(),
+                  existingFlow: isExistingUserFlow,
+                  confirmedSwitch: switchEmailConfirmed,
+                })
+              }
               className="inline-flex items-center gap-1 font-bold text-amber-600 hover:underline disabled:cursor-not-allowed disabled:opacity-50 dark:text-amber-400"
             >
               <RefreshCw className="h-3 w-3" />
@@ -572,13 +651,19 @@ export function AuthWhatsAppPaymentFlow({ intent = "login" }: AuthWhatsAppPaymen
             className="app-submit-pill w-full !rounded-xl disabled:cursor-not-allowed disabled:opacity-60"
           >
             <ShieldCheck className="h-4 w-4" />
-            <span>{busy ? "Verifying OTP..." : "Verify OTP & Sign In"}</span>
+            <span>
+              {busy
+                ? "Verifying OTP..."
+                : isExistingUserFlow
+                  ? "Verify OTP & Sign In"
+                  : "Verify OTP & Create Account"}
+            </span>
             <ArrowRight className="h-4 w-4" />
           </button>
         </form>
       )}
 
-      {/* Phone-to-Email Conflict & Data-Loss Confirmation Modal */}
+      {/* Phone-to-Email Conflict & Data-Loss Warning Modal */}
       {emailConflict && (
         <div
           role="dialog"
@@ -606,9 +691,7 @@ export function AuthWhatsAppPaymentFlow({ intent = "login" }: AuthWhatsAppPaymen
                   <strong className="font-mono text-[var(--text-primary)]">
                     {emailConflict.maskedEmail}
                   </strong>
-                  . Continuing with a different email (
-                  <span className="font-mono">{emailConflict.enteredEmail}</span>) may cause data
-                  loss or account mismatch.
+                  . Continuing with a different email may cause data loss.
                 </p>
               </div>
             </div>
@@ -616,17 +699,17 @@ export function AuthWhatsAppPaymentFlow({ intent = "login" }: AuthWhatsAppPaymen
             <div className="mt-4 flex flex-col gap-2 sm:flex-row-reverse">
               <button
                 type="button"
-                onClick={handleConfirmSwitchEmail}
+                onClick={() => void handleConfirmSwitchEmail()}
                 className="app-submit-pill !h-10 flex-1 !rounded-xl !text-xs"
               >
                 Yes, Continue / Switch Email
               </button>
               <button
                 type="button"
-                onClick={handleUseExistingOrOtherEmail}
+                onClick={handleUseOtherEmail}
                 className="portal-btn-secondary !h-10 flex-1 !rounded-xl !text-xs font-bold"
               >
-                Use Existing / Other Email
+                Use Other Email
               </button>
             </div>
           </div>

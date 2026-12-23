@@ -441,7 +441,7 @@ export function AuthView() {
   };
 
   const isCustomerRole = selectedRole === "customer";
-  const effectiveMode: AuthMode = isCustomerRole ? mode : "login";
+  const effectiveMode: AuthMode = isCustomerRole ? "whatsapp_otp" : "login";
 
   const activeBadgeStyle =
     selectedRole === "customer"
@@ -609,90 +609,10 @@ export function AuthView() {
             </div>
           )}
 
-          {/* Segmented Mode Toggle (WhatsApp OTP vs. Password Login vs. Sign Up) — visible ONLY for Customer */}
-          {isCustomerRole && (
-            <div
-              className="mt-5 grid grid-cols-3 gap-1 rounded-2xl p-1.5"
-              style={{ background: "var(--auth-segment-bg)" }}
-            >
-              <button
-                type="button"
-                onClick={() => switchMode("whatsapp_otp")}
-                className={`flex flex-col items-center justify-center gap-1 rounded-xl px-2 py-2 text-center transition ${effectiveMode === "whatsapp_otp" ? "shadow-sm" : "opacity-80 hover:opacity-100"
-                  }`}
-                style={
-                  effectiveMode === "whatsapp_otp"
-                    ? { background: "var(--auth-segment-active)" }
-                    : undefined
-                }
-              >
-                <span
-                  className={`flex h-7 w-7 items-center justify-center rounded-full ${effectiveMode === "whatsapp_otp"
-                    ? "bg-emerald-600 text-white"
-                    : "bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300"
-                    }`}
-                >
-                  <MessageCircle className="h-3.5 w-3.5" />
-                </span>
-                <span className="truncate text-[11px] font-bold text-[var(--text-primary)]">
-                  WhatsApp OTP
-                </span>
-              </button>
+          {/* Customer: Clean phone-first smart routing (no tabs, no step pills) */}
+          {isCustomerRole && <AuthWhatsAppPaymentFlow />}
 
-              <button
-                type="button"
-                onClick={() => switchMode("login")}
-                className={`flex flex-col items-center justify-center gap-1 rounded-xl px-2 py-2 text-center transition ${effectiveMode === "login" ? "shadow-sm" : "opacity-80 hover:opacity-100"
-                  }`}
-                style={
-                  effectiveMode === "login"
-                    ? { background: "var(--auth-segment-active)" }
-                    : undefined
-                }
-              >
-                <span
-                  className={`flex h-7 w-7 items-center justify-center rounded-full ${effectiveMode === "login"
-                    ? "bg-slate-900 text-white dark:bg-sky-500"
-                    : "bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300"
-                    }`}
-                >
-                  <Lock className="h-3.5 w-3.5" />
-                </span>
-                <span className="truncate text-[11px] font-bold text-[var(--text-primary)]">
-                  Password
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => switchMode("signup")}
-                className={`flex flex-col items-center justify-center gap-1 rounded-xl px-2 py-2 text-center transition ${effectiveMode === "signup" ? "shadow-sm" : "opacity-80 hover:opacity-100"
-                  }`}
-                style={
-                  effectiveMode === "signup"
-                    ? { background: "var(--auth-segment-active)" }
-                    : undefined
-                }
-              >
-                <span
-                  className={`flex h-7 w-7 items-center justify-center rounded-full ${effectiveMode === "signup"
-                    ? "bg-amber-500 text-white"
-                    : "bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300"
-                    }`}
-                >
-                  <Sparkles className="h-3.5 w-3.5" />
-                </span>
-                <span className="truncate text-[11px] font-bold text-[var(--text-primary)]">
-                  Sign Up
-                </span>
-              </button>
-            </div>
-          )}
-
-          {/* VIEW 0: WhatsApp OTP + Fixed-Price Web Payments (Customer Default) */}
-          {isCustomerRole && effectiveMode === "whatsapp_otp" && <AuthWhatsAppPaymentFlow />}
-
-          {/* VIEW A: Log In */}
+          {/* VIEW A: Log In (Owner & Super Admin only) */}
           {effectiveMode === "login" && !forgotMode && !pendingLoginCustomer && (
             <form onSubmit={(e) => void handleLoginSubmit(e)} className="mt-5 space-y-4 animate-fade-up">
               {/* Soft Blue Info Callout Bar — visible ONLY for Customer */}
@@ -1152,10 +1072,7 @@ export function AuthView() {
             </div>
           )}
 
-          {/* VIEW B: 2. Sign Up (Phone-Locked Minimal Registration — Customer only) */}
-          {isCustomerRole && effectiveMode === "signup" && (
-            <AuthWhatsAppPaymentFlow intent="signup" />
-          )}
+          {/* VIEW B removed — Customer registration is handled inside the phone-first smart flow */}
         </div>
       </main>
     </div>
