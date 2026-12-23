@@ -112,7 +112,7 @@ interface PortalContextValue {
   signIn: (user: UserAccount, viaLabel?: string) => void;
   completeWhatsAppOtpLogin: (input: {
     customerLogin: ServerCustomerLoginRecord;
-    transaction: {
+    transaction?: {
       id: string;
       orderId: string;
       amountInr: number;
@@ -1069,7 +1069,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
   const completeWhatsAppOtpLogin = useCallback(
     (input: {
       customerLogin: ServerCustomerLoginRecord;
-      transaction: {
+      transaction?: {
         id: string;
         orderId: string;
         amountInr: number;
@@ -1092,9 +1092,11 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
           : rec.name.slice(0, 2).toUpperCase() || "CU";
 
       const paymentMethodMapped: PaymentMethod = "UPI";
-      const txnDetail = txnInfo.utrNumber
-        ? `${txnInfo.method} · UTR ${txnInfo.utrNumber}${txnInfo.upiId ? ` (${txnInfo.upiId})` : ""}`
-        : `${txnInfo.method} · ${txnInfo.merchantVpa}`;
+      const txnDetail = txnInfo
+        ? txnInfo.utrNumber
+          ? `${txnInfo.method} · UTR ${txnInfo.utrNumber}${txnInfo.upiId ? ` (${txnInfo.upiId})` : ""}`
+          : `${txnInfo.method} · ${txnInfo.merchantVpa}`
+        : "";
 
       const linkedAccount: UserAccount = {
         id: rec.id,
@@ -1155,14 +1157,18 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
           phoneVerifiedAt: rec.phoneVerifiedAt,
           authProvider: "whatsapp_otp",
           metaAppId: rec.metaAppId,
-          paymentStatus: "Paid",
-          paidAmountInr: txnInfo.amountInr,
-          paymentMethod: txnInfo.method,
-          upiId: txnInfo.upiId,
-          utrNumber: txnInfo.utrNumber,
-          lastOrderId: txnInfo.orderId,
-          lastTransactionId: txnInfo.id,
-          paidAt: txnInfo.paidAt,
+          ...(txnInfo
+            ? {
+                paymentStatus: "Paid" as const,
+                paidAmountInr: txnInfo.amountInr,
+                paymentMethod: txnInfo.method,
+                upiId: txnInfo.upiId,
+                utrNumber: txnInfo.utrNumber,
+                lastOrderId: txnInfo.orderId,
+                lastTransactionId: txnInfo.id,
+                paidAt: txnInfo.paidAt,
+              }
+            : {}),
           account: resolvedAccount,
         };
 
@@ -1171,32 +1177,39 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
             ? prev.registeredAccounts.map((acc, i) => (i === existingIdx ? mergedEntry : acc))
             : [mergedEntry, ...prev.registeredAccounts];
 
-        const hasTxn = prev.transactions.some((t) => t.id === txnInfo.id);
-        const txnRecord: TransactionRecord = {
-          id: txnInfo.id,
-          applicationId: txnInfo.orderId,
-          serviceTitle: "Portal Verification & Access Fee",
-          customerId: resolvedAccount.id,
-          customerName: resolvedAccount.name,
-          customerPhone: phone10,
-          amount: txnInfo.amountInr,
-          method: paymentMethodMapped,
-          detail: txnDetail,
-          status: "Success",
-          createdAt: txnInfo.paidAt || now,
-        };
-
-        const nextTransactions = hasTxn ? prev.transactions : [txnRecord, ...prev.transactions];
+        const nextTransactions =
+          txnInfo && !prev.transactions.some((t) => t.id === txnInfo.id)
+            ? [
+                {
+                  id: txnInfo.id,
+                  applicationId: txnInfo.orderId,
+                  serviceTitle: "Portal Verification & Access Fee",
+                  customerId: resolvedAccount.id,
+                  customerName: resolvedAccount.name,
+                  customerPhone: phone10,
+                  amount: txnInfo.amountInr,
+                  method: paymentMethodMapped,
+                  detail: txnDetail,
+                  status: "Success" as const,
+                  createdAt: txnInfo.paidAt || now,
+                },
+                ...prev.transactions,
+              ]
+            : prev.transactions;
 
         const inboxNotice: InboxMessage = {
           id: `MSG-${Date.now()}-WA`,
           recipientRole: "customer",
           recipientId: resolvedAccount.id,
-          type: "payment",
-          title: `WhatsApp OTP & Payment Confirmed (${txnInfo.id})`,
-          body: `Mobile +91-${phone10} verified via Meta App ID ${rec.metaAppId} and ₹${txnInfo.amountInr} received via ${txnInfo.method}. Your profile is linked under Customer Logins.`,
-          applicationId: txnInfo.orderId,
-          senderName: "MSN Auth & Payments",
+          type: txnInfo ? "payment" : "system",
+          title: txnInfo
+            ? `WhatsApp OTP & Payment Confirmed (${txnInfo.id})`
+            : `WhatsApp OTP Verified (+91-${phone10})`,
+          body: txnInfo
+            ? `Mobile +91-${phone10} verified via Meta App ID ${rec.metaAppId} and ₹${txnInfo.amountInr} received via ${txnInfo.method}. Your profile is linked under Customer Logins.`
+            : `Mobile +91-${phone10} verified via Meta App ID ${rec.metaAppId}. Your profile is linked under Customer Logins.`,
+          applicationId: txnInfo?.orderId,
+          senderName: "MSN Auth",
           isRead: false,
           createdAt: now,
         };
@@ -1218,9 +1231,11 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
             prev.auditLogs,
             makeLog(
               resolvedAccount,
-              "WhatsApp OTP Auth & Payment Completed",
-              txnInfo.id,
-              `Verified +91-${phone10} (Meta App ${rec.metaAppId}) · Paid ₹${txnInfo.amountInr} via ${txnInfo.method}`,
+              txnInfo ? "WhatsApp OTP Auth & Payment Completed" : "WhatsApp OTP Login Verified",
+              txnInfo ? txnInfo.id : phone10,
+              txnInfo
+                ? `Verified +91-${phone10} (Meta App ${rec.metaAppId}) · Paid ₹${txnInfo.amountInr} via ${txnInfo.method}`
+                : `Verified +91-${phone10} (Meta App ${rec.metaAppId})`,
               "success"
             )
           ),
@@ -1231,8 +1246,10 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       });
 
       pushToast(
-        "Signed In & Payment Confirmed",
-        `Verified via WhatsApp OTP & paid ₹${txnInfo.amountInr} (${txnInfo.id}).`,
+        txnInfo ? "Signed In & Payment Confirmed" : "Signed In with WhatsApp OTP",
+        txnInfo
+          ? `Verified via WhatsApp OTP & paid ₹${txnInfo.amountInr} (${txnInfo.id}).`
+          : `Verified +91-${phone10} successfully.`,
         "success"
       );
     },

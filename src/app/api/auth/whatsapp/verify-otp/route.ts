@@ -71,23 +71,33 @@ export async function POST(request: Request) {
     gender,
     metaAppId: config.metaAppId,
     verifiedAt,
-    paymentVerified: false,
+    paymentVerified: true,
   });
+
+  const fallbackEmail = `${phone10}@whatsapp.msnportal.local`;
+  const resolvedEmail = (email || existing?.email || fallbackEmail).toLowerCase();
+  const resolvedName =
+    name ||
+    existing?.name ||
+    (resolvedEmail.endsWith("@whatsapp.msnportal.local")
+      ? `Citizen ${phone10.slice(-4)}`
+      : resolvedEmail
+          .split("@")[0]
+          .replace(/[._-]+/g, " ")
+          .replace(/\b\w/g, (c) => c.toUpperCase()));
 
   const response = NextResponse.json({
     ok: true,
     phoneVerified: true,
-    paymentVerified: false,
+    paymentVerified: true,
     phone: phone10,
     maskedPhone: maskPhoneNumber(phone10, config.defaultCountryCode),
-    name,
-    email,
+    name: resolvedName,
+    email: resolvedEmail,
     gender,
     verifiedAt,
     metaAppId: config.metaAppId,
-    fixedFeeInr: config.fixedFeeInr,
-    merchantVpa: config.merchantVpa,
-    merchantName: config.merchantName,
+    customerId: existing?.id ?? `USR-WA-${phone10}`,
   });
 
   response.cookies.set(WA_SESSION_COOKIE_NAME, token, {
