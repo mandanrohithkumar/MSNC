@@ -28,7 +28,7 @@ export interface OtpChallenge {
   attempts: number;
   maxAttempts: number;
   used: boolean;
-  deliveryMode: "whatsapp" | "sandbox";
+  deliveryMode: "whatsapp" | "sms" | "sandbox";
 }
 
 export interface SendRateBucket {
@@ -291,7 +291,7 @@ export function createOtpChallenge(input: {
   email: string;
   gender: GenderOption;
   otp: string;
-  deliveryMode: "whatsapp" | "sandbox";
+  deliveryMode: "whatsapp" | "sms" | "sandbox";
 }): { challengeId: string; expiresAtIso: string; challenge: OtpChallenge } {
   const rt = getRuntime();
   const now = Date.now();

@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
 import { getWhatsAppServerConfig } from "@/lib/server/auth-config";
+import { getSmsServerConfig } from "@/lib/server/sms-client";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
   const config = getWhatsAppServerConfig();
+  const smsConfig = getSmsServerConfig();
   return NextResponse.json({
     metaAppId: config.metaAppId,
     graphApiVersion: config.graphApiVersion,
@@ -13,6 +15,8 @@ export async function GET() {
     tokenConfigured: Boolean(config.accessToken),
     phoneNumberIdConfigured: Boolean(config.phoneNumberId),
     templateConfigured: Boolean(config.templateName),
+    smsConfigured: smsConfig.smsConfigured,
+    smsProvider: smsConfig.provider,
     missingEnvKeys: config.missingWhatsAppKeys,
     deliveryMode: config.whatsappConfigured
       ? "whatsapp"

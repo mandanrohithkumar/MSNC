@@ -23,7 +23,8 @@ type FlowStep = "phone" | "create_account" | "otp";
 interface PublicConfig {
   metaAppId: string;
   whatsappConfigured: boolean;
-  deliveryMode: "whatsapp" | "sandbox" | "unconfigured";
+  smsConfigured?: boolean;
+  deliveryMode: "whatsapp" | "sms" | "sandbox" | "unconfigured";
   otpExpirySeconds: number;
   resendCooldownSeconds: number;
 }
@@ -79,7 +80,7 @@ export function AuthWhatsAppPaymentFlow() {
   // OTP challenge state
   const [challengeId, setChallengeId] = useState("");
   const [maskedPhone, setMaskedPhone] = useState("");
-  const [deliveryMode, setDeliveryMode] = useState<"whatsapp" | "sandbox">("whatsapp");
+  const [deliveryMode, setDeliveryMode] = useState<"whatsapp" | "sms" | "sandbox">("whatsapp");
   const [deliveryNotice, setDeliveryNotice] = useState("");
   const [sandboxOtp, setSandboxOtp] = useState<string | null>(null);
   const [otpInput, setOtpInput] = useState("");
@@ -124,6 +125,7 @@ export function AuthWhatsAppPaymentFlow() {
     emailAddress: string;
     existingFlow: boolean;
     confirmedSwitch?: boolean;
+    channel?: "auto" | "whatsapp" | "sms";
   }) => {
     setBusy(true);
     setError("");
@@ -135,12 +137,13 @@ export function AuthWhatsAppPaymentFlow() {
           phone: params.phoneDigits,
           name: params.fullName,
           email: params.emailAddress,
+          channel: params.channel ?? "auto",
         }),
       });
       const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
         error?: string;
-        deliveryMode?: "whatsapp" | "sandbox";
+        deliveryMode?: "whatsapp" | "sms" | "sandbox";
         challengeId?: string;
         maskedPhone?: string;
         expiresAt?: string;
@@ -582,8 +585,10 @@ export function AuthWhatsAppPaymentFlow() {
             <div className="flex items-start gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-2.5 text-xs text-emerald-700 dark:text-emerald-300">
               <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
               <span>
-                Enter the 6-digit OTP sent to{" "}
-                <strong className="font-mono">{maskedPhone}</strong> on WhatsApp.
+                {deliveryNotice ||
+                  (deliveryMode === "sms"
+                    ? `Enter the 6-digit OTP sent via SMS to ${maskedPhone}.`
+                    : `Enter the 6-digit OTP sent to ${maskedPhone} on WhatsApp.`)}
               </span>
             </div>
           )}
@@ -618,8 +623,7 @@ export function AuthWhatsAppPaymentFlow() {
             />
           </div>
 
-          <div className="flex items-center justify-between text-[11px]">
-            <span className="text-[var(--text-muted)]">Didn&apos;t receive the code?</span>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
             <button
               type="button"
               disabled={busy || resendCooldown > 0}
@@ -630,6 +634,24 @@ export function AuthWhatsAppPaymentFlow() {
                   emailAddress: isPlaceholderEmail(email) ? "" : email.trim().toLowerCase(),
                   existingFlow: isExistingUserFlow,
                   confirmedSwitch: switchEmailConfirmed,
+                  channel: "sms",
+                })
+              }
+              className="font-semibold text-sky-600 hover:underline disabled:cursor-not-allowed disabled:opacity-50 dark:text-sky-400"
+            >
+              No WhatsApp? Send SMS OTP
+            </button>
+            <button
+              type="button"
+              disabled={busy || resendCooldown > 0}
+              onClick={() =>
+                void sendOtp({
+                  phoneDigits: phone.replace(/\D/g, ""),
+                  fullName: name.trim(),
+                  emailAddress: isPlaceholderEmail(email) ? "" : email.trim().toLowerCase(),
+                  existingFlow: isExistingUserFlow,
+                  confirmedSwitch: switchEmailConfirmed,
+                  channel: "auto",
                 })
               }
               className="inline-flex items-center gap-1 font-bold text-amber-600 hover:underline disabled:cursor-not-allowed disabled:opacity-50 dark:text-amber-400"
