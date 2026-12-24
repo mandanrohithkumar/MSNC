@@ -808,20 +808,25 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
 
   // Hydrate full state, registered users ("msn_users"), and active session ("msn_current_session") BEFORE auth gate renders
   useEffect(() => {
-    const persisted = readPersistedState();
-    if (persisted) {
-      setState(persisted);
-      // Sync msn_users / msn_current_session cleanly if migrated from APP_STORAGE_KEY
-      writeUsersToStorage(persisted.registeredAccounts, persisted.staffAccounts, persisted.revokedUserIds);
-      if (persisted.currentUser) {
-        writeSessionToStorage(persisted.currentUser);
+    try {
+      const persisted = readPersistedState();
+      if (persisted) {
+        setState(persisted);
+        // Sync msn_users / msn_current_session cleanly if migrated from APP_STORAGE_KEY
+        writeUsersToStorage(persisted.registeredAccounts, persisted.staffAccounts, persisted.revokedUserIds);
+        if (persisted.currentUser) {
+          writeSessionToStorage(persisted.currentUser);
+        }
+      } else {
+        const initial = createInitialSeedState();
+        writeUsersToStorage(initial.registeredAccounts, initial.staffAccounts, initial.revokedUserIds);
       }
-    } else {
-      const initial = createInitialSeedState();
-      writeUsersToStorage(initial.registeredAccounts, initial.staffAccounts, initial.revokedUserIds);
+    } catch (err) {
+      console.error("[PortalProvider] Hydration recovered with default state:", err);
+    } finally {
+      hydrationDoneRef.current = true;
+      setHydrated(true);
     }
-    hydrationDoneRef.current = true;
-    setHydrated(true);
 
     return () => {
       toastTimers.current.forEach((timer) => clearTimeout(timer));
