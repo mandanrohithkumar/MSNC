@@ -1,7 +1,6 @@
 import { CENTER_SUPPORT, DEFAULT_PORTAL_ACCESS_FEE_INR, META_APP_ID } from "@/lib/constants";
 
 export interface WhatsAppServerConfig {
-  appEnv: string;
   metaAppId: string;
   graphApiVersion: string;
   phoneNumberId: string;
@@ -33,11 +32,8 @@ export const SEND_WINDOW_SECONDS = 900; // 15 minutes
 export const PAYMENT_ORDER_EXPIRY_SECONDS = 900; // 15 minutes
 
 export function getWhatsAppServerConfig(): WhatsAppServerConfig {
-  const appEnv =
-    (process.env.APP_ENV ?? process.env.NODE_ENV ?? "development").trim().toLowerCase() ||
-    "development";
   const metaAppId = (process.env.META_APP_ID ?? process.env.NEXT_PUBLIC_META_APP_ID ?? META_APP_ID).trim() || META_APP_ID;
-  const graphApiVersion = (process.env.META_GRAPH_API_VERSION ?? "v22.0").trim() || "v22.0";
+  const graphApiVersion = (process.env.META_GRAPH_API_VERSION ?? "v25.0").trim() || "v25.0";
   const phoneNumberId = (process.env.WHATSAPP_PHONE_NUMBER_ID ?? "").trim();
   const accessToken = (process.env.WHATSAPP_ACCESS_TOKEN ?? "").trim();
   const rawSendMode = (process.env.WHATSAPP_SEND_MODE ?? "template").trim().toLowerCase();
@@ -49,7 +45,7 @@ export function getWhatsAppServerConfig(): WhatsAppServerConfig {
   const defaultCountryCode =
     (process.env.WHATSAPP_DEFAULT_COUNTRY_CODE ?? "91").replace(/\D/g, "") || "91";
 
-  const isProd = appEnv === "production" || process.env.NODE_ENV === "production";
+  const isProd = process.env.NODE_ENV === "production";
   const allowDevFallback =
     !isProd && (process.env.WHATSAPP_ALLOW_DEV_FALLBACK ?? "true").trim().toLowerCase() !== "false";
 
@@ -72,7 +68,6 @@ export function getWhatsAppServerConfig(): WhatsAppServerConfig {
   const whatsappConfigured = missingWhatsAppKeys.length === 0;
 
   return {
-    appEnv,
     metaAppId,
     graphApiVersion,
     phoneNumberId,

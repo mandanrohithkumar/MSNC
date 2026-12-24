@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { CENTER_SUPPORT } from "@/lib/constants";
 import {
   getWhatsAppServerConfig,
   isSecureRequest,
@@ -136,9 +135,10 @@ export async function POST(request: Request) {
   // Try WhatsApp first (for "whatsapp" or "auto")
   let whatsappFailure: {
     status: number;
+    metaStatus?: number;
     error: string;
     metaErrorCode?: number;
-    isAllowedListError?: boolean;
+    recipient?: string;
   } | null = null;
   if (config.whatsappConfigured) {
     const sendResult = await sendWhatsAppOtpViaMeta({ config, phone10, otp });
@@ -174,12 +174,6 @@ export async function POST(request: Request) {
         error: whatsappFailure
           ? `${whatsappFailure.error} (SMS fallback also failed: ${smsRes.error})`
           : smsRes.error,
-        appEnv: config.appEnv,
-        metaAppId: config.metaAppId,
-        metaErrorCode: whatsappFailure?.metaErrorCode,
-        isAllowedListError: whatsappFailure?.isAllowedListError,
-        supportPhone: CENTER_SUPPORT.phone,
-        supportEmail: CENTER_SUPPORT.email,
         smsAvailable: true,
       },
       { status: smsRes.status }
@@ -191,12 +185,10 @@ export async function POST(request: Request) {
       {
         ok: false,
         error: whatsappFailure.error,
-        appEnv: config.appEnv,
         metaAppId: config.metaAppId,
+        metaStatus: whatsappFailure.metaStatus,
         metaErrorCode: whatsappFailure.metaErrorCode,
-        isAllowedListError: Boolean(whatsappFailure.isAllowedListError),
-        supportPhone: CENTER_SUPPORT.phone,
-        supportEmail: CENTER_SUPPORT.email,
+        recipient: whatsappFailure.recipient,
         smsAvailable: smsConfig.smsConfigured,
       },
       { status: whatsappFailure.status }

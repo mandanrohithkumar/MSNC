@@ -21,34 +21,12 @@ import type { RegisteredCustomerCredential } from "@/lib/types";
 type FlowStep = "phone" | "create_account" | "otp";
 
 interface PublicConfig {
-  appEnv?: string;
   metaAppId: string;
   whatsappConfigured: boolean;
   smsConfigured?: boolean;
-  supportPhone?: string;
-  supportEmail?: string;
   deliveryMode: "whatsapp" | "sms" | "sandbox" | "unconfigured";
   otpExpirySeconds: number;
   resendCooldownSeconds: number;
-}
-
-interface SendOtpParams {
-  phoneDigits: string;
-  fullName: string;
-  emailAddress: string;
-  existingFlow: boolean;
-  confirmedSwitch?: boolean;
-  channel?: "auto" | "whatsapp" | "sms";
-}
-
-interface OtpErrorInfo {
-  message: string;
-  metaErrorCode?: number;
-  isAllowedListError?: boolean;
-  appEnv?: string;
-  supportPhone?: string;
-  supportEmail?: string;
-  lastParams?: SendOtpParams;
 }
 
 interface EmailConflictState {
@@ -113,7 +91,6 @@ export function AuthWhatsAppPaymentFlow() {
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [otpErrorInfo, setOtpErrorInfo] = useState<OtpErrorInfo | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -142,10 +119,16 @@ export function AuthWhatsAppPaymentFlow() {
 
   const otpRemainingSec = Math.max(0, Math.ceil((otpExpiresAtMs - nowMs) / 1000));
 
-  const sendOtp = async (params: SendOtpParams) => {
+  const sendOtp = async (params: {
+    phoneDigits: string;
+    fullName: string;
+    emailAddress: string;
+    existingFlow: boolean;
+    confirmedSwitch?: boolean;
+    channel?: "auto" | "whatsapp" | "sms";
+  }) => {
     setBusy(true);
     setError("");
-    setOtpErrorInfo(null);
     try {
       const res = await fetch("/api/auth/whatsapp/send-otp", {
         method: "POST",
@@ -160,39 +143,36 @@ export function AuthWhatsAppPaymentFlow() {
       const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
         error?: string;
-        appEnv?: string;
         deliveryMode?: "whatsapp" | "sms" | "sandbox";
         challengeId?: string;
         maskedPhone?: string;
         expiresAt?: string;
         resendAfterSeconds?: number;
-        messageId?: string;
         sandboxOtp?: string;
         notice?: string;
+        messageId?: string;
+        metaStatus?: number;
         metaErrorCode?: number;
-        isAllowedListError?: boolean;
-        supportPhone?: string;
-        supportEmail?: string;
+        recipient?: string;
       };
 
-      const dispatchConfirmed =
-        data.deliveryMode === "sandbox"
-          ? Boolean(data.sandboxOtp)
-          : Boolean(data.messageId && data.messageId !== "unknown");
-
-      if (!res.ok || !data.ok || !data.challengeId || !dispatchConfirmed) {
-        const errMsg =
-          data.error ?? "Failed to confirm OTP message dispatch via WhatsApp Business API.";
-        setError(errMsg);
-        setOtpErrorInfo({
-          message: errMsg,
-          metaErrorCode: data.metaErrorCode,
-          isAllowedListError: Boolean(data.isAllowedListError || data.metaErrorCode === 131030),
-          appEnv: data.appEnv ?? config.appEnv,
-          supportPhone: data.supportPhone ?? config.supportPhone,
-          supportEmail: data.supportEmail ?? config.supportEmail,
-          lastParams: params,
-        });
+      if (
+        !res.ok ||
+        !data.ok ||
+        !data.challengeId ||
+        (data.deliveryMode === "whatsapp" && !data.messageId)
+      ) {
+        const metaMeta =
+          data.metaStatus || data.metaErrorCode !== undefined
+            ? ` [Meta HTTP ${data.metaStatus ?? res.status}${
+                data.metaErrorCode !== undefined ? ` / Code #${data.metaErrorCode}` : ""
+              }${data.recipient ? ` / To ${data.recipient}` : ""}]`
+            : "";
+        setError(
+          `${data.error ?? "Failed to send OTP via WhatsApp Business API."}${
+            data.error && metaMeta && !data.error.includes("HTTP ") ? metaMeta : ""
+          }`
+        );
         return;
       }
 
@@ -211,13 +191,7 @@ export function AuthWhatsAppPaymentFlow() {
       setNowMs(Date.now());
       setStep("otp");
     } catch {
-      const netMsg = "Network error contacting OTP API.";
-      setError(netMsg);
-      setOtpErrorInfo({
-        message: netMsg,
-        appEnv: config.appEnv,
-        lastParams: params,
-      });
+      setError("Network error contacting OTP API.");
     } finally {
       setBusy(false);
     }
@@ -409,7 +383,6 @@ export function AuthWhatsAppPaymentFlow() {
 
   const resetToPhone = async () => {
     setError("");
-    setOtpErrorInfo(null);
     setOtpInput("");
     setChallengeId("");
     setSandboxOtp(null);
@@ -422,84 +395,6 @@ export function AuthWhatsAppPaymentFlow() {
     } catch {
       // ignore
     }
-  };
-
-  const renderOtpDispatchError = () => {
-    if (!error && !otpErrorInfo) return null;
-
-    if (otpErrorInfo?.isAllowedListError && otpErrorInfo.appEnv !== "production") {
-      return (
-        <div className="space-y-2.5 rounded-xl border border-amber-500/40 bg-amber-500/12 p-3 text-xs text-amber-900 dark:text-amber-200">
-          <div className="flex items-start gap-2">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
-            <div className="space-y-1">
-              <p className="font-bold">
-                Developer / Test Mode Notice (Meta Error #131030)
-              </p>
-              <p className="text-[11px] leading-relaxed">
-                Recipient <span className="font-mono font-semibold">+91 {phone}</span> is not in
-                the allowed list. Add this number in{" "}
-                <strong>
-                  Meta App {config.metaAppId} &rarr; WhatsApp &rarr; API Setup &rarr; Recipient phone
-                  number list
-                </strong>
-                , then retry.
-              </p>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {otpErrorInfo.lastParams && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void sendOtp(otpErrorInfo.lastParams!)}
-                className="portal-btn-secondary !h-8 !rounded-lg !px-3 !text-[11px] font-bold"
-              >
-                <RefreshCw className="h-3 w-3" />
-                <span>Retry</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => void resetToPhone()}
-              className="portal-btn-secondary !h-8 !rounded-lg !px-3 !text-[11px] font-bold"
-            >
-              <ArrowLeft className="h-3 w-3" />
-              <span>Change Number</span>
-            </button>
-          </div>
-        </div>
-      );
-    }
-
-    return (
-      <div className="space-y-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2.5 text-xs font-medium text-rose-500">
-        <p>{otpErrorInfo?.message ?? error}</p>
-        {otpErrorInfo?.lastParams && (
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void sendOtp(otpErrorInfo.lastParams!)}
-              className="portal-btn-secondary !h-7 !rounded-lg !px-2.5 !text-[11px] font-bold text-[var(--text-primary)]"
-            >
-              <RefreshCw className="h-3 w-3" />
-              <span>Retry</span>
-            </button>
-            {step !== "phone" && (
-              <button
-                type="button"
-                onClick={() => void resetToPhone()}
-                className="portal-btn-secondary !h-7 !rounded-lg !px-2.5 !text-[11px] font-bold text-[var(--text-primary)]"
-              >
-                <ArrowLeft className="h-3 w-3" />
-                <span>Change Number</span>
-              </button>
-            )}
-          </div>
-        )}
-      </div>
-    );
   };
 
   const copySandboxOtp = async (value: string) => {
@@ -554,7 +449,11 @@ export function AuthWhatsAppPaymentFlow() {
             </div>
           </div>
 
-          {renderOtpDispatchError()}
+          {error && (
+            <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-medium text-rose-500">
+              {error}
+            </p>
+          )}
 
           <button
             type="submit"
@@ -636,7 +535,11 @@ export function AuthWhatsAppPaymentFlow() {
             </div>
           </div>
 
-          {renderOtpDispatchError()}
+          {error && (
+            <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-medium text-rose-500">
+              {error}
+            </p>
+          )}
 
           <button
             type="submit"

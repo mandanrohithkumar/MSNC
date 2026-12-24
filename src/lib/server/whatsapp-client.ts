@@ -1,18 +1,20 @@
-import { CENTER_SUPPORT } from "@/lib/constants";
 import { toE164Digits, type WhatsAppServerConfig } from "./auth-config";
 
 export interface SendWhatsAppOtpResult {
   ok: true;
   messageId: string;
   metaAppId: string;
+  metaStatus: number;
+  recipient: string;
 }
 
 export interface SendWhatsAppOtpError {
   ok: false;
   status: number;
+  metaStatus?: number;
   error: string;
   metaErrorCode?: number;
-  isAllowedListError?: boolean;
+  recipient: string;
 }
 
 interface GraphErrorBody {
@@ -21,16 +23,11 @@ interface GraphErrorBody {
     code?: number;
     error_subcode?: number;
     type?: string;
-    fbtrace_id?: string;
-    error_data?: {
-      messaging_product?: string;
-      details?: string;
-    };
   };
 }
 
 interface GraphSuccessBody {
-  messages?: Array<{ id?: string; message_status?: string }>;
+  messages?: Array<{ id?: string }>;
 }
 
 export async function sendWhatsAppOtpViaMeta(params: {
@@ -39,7 +36,11 @@ export async function sendWhatsAppOtpViaMeta(params: {
   otp: string;
 }): Promise<SendWhatsAppOtpResult | SendWhatsAppOtpError> {
   const { config, phone10, otp } = params;
-  const recipient = toE164Digits(phone10, config.defaultCountryCode);
+  // Strictly normalize the user-entered phone number: strip spaces, dashes, "+", etc.
+  const stripped = String(phone10).replace(/\D/g, "");
+  const recipient =
+    stripped.length === 10 ? toE164Digits(stripped, config.defaultCountryCode || "91") : stripped;
+  const formattedRecipient = `+${recipient}`;
   const endpoint = `https://graph.facebook.com/${config.graphApiVersion}/${encodeURIComponent(
     config.phoneNumberId
   )}/messages`;
@@ -60,7 +61,6 @@ export async function sendWhatsAppOtpViaMeta(params: {
         }
       : {
           messaging_product: "whatsapp",
-          recipient_type: "individual",
           to: recipient,
           type: "template",
           template: {
@@ -100,58 +100,36 @@ export async function sendWhatsAppOtpViaMeta(params: {
 
     if (!response.ok) {
       const code = data.error?.code;
-      const subcode = data.error?.error_subcode;
-      const baseMsg =
-        data.error?.error_data?.details ??
-        data.error?.message ??
-        `WhatsApp Graph API returned HTTP ${response.status}`;
-      const isAllowedListError = code === 131030;
-
-      // Always log raw Meta error details server-side (never expose secrets)
-      console.error("[WhatsApp Cloud API Error]", {
-        metaAppId: config.metaAppId,
-        appEnv: config.appEnv,
-        httpStatus: response.status,
-        code,
-        subcode,
-        message: baseMsg,
-        fbtraceId: data.error?.fbtrace_id,
-      });
-
-      const isProd = config.appEnv === "production";
+      const baseMsg = data.error?.message ?? `WhatsApp Graph API returned HTTP ${response.status}`;
       let friendlyMsg: string;
-
-      if (isProd) {
-        friendlyMsg = `Unable to deliver WhatsApp OTP right now. Please retry or contact MSN Communications support at ${CENTER_SUPPORT.phone} or ${CENTER_SUPPORT.email}.`;
-      } else if (isAllowedListError) {
-        friendlyMsg = `Meta WhatsApp API (#131030): +${recipient} is not in the allowed recipient list. Add this number under Meta App ${config.metaAppId} → WhatsApp → API Setup → Recipient phone number list, or switch to a live Business number with an approved Authentication template.`;
+      if (code === 131030) {
+        friendlyMsg = `Meta Error #131030 (HTTP ${response.status}) for ${formattedRecipient}: Verify ${formattedRecipient} inside Meta App ${config.metaAppId} → WhatsApp → Step 1. Try it out → Manage phone number list.`;
+      } else if (code === 190 || response.status === 401) {
+        friendlyMsg =
+          "WhatsApp access token expired — click Generate token in Meta Developer Portal and update WHATSAPP_ACCESS_TOKEN in Vercel.";
       } else {
-        friendlyMsg = `Meta WhatsApp API (App ID ${config.metaAppId}): ${baseMsg}`;
+        friendlyMsg = `Meta WhatsApp API (App ID ${config.metaAppId}, HTTP ${response.status}${
+          code !== undefined ? `, Code #${code}` : ""
+        }): ${baseMsg}`;
       }
-
       return {
         ok: false,
-        status: response.status >= 500 ? 502 : 400,
+        status: response.status >= 500 ? 502 : response.status,
+        metaStatus: response.status,
         error: friendlyMsg,
         metaErrorCode: code,
-        isAllowedListError,
+        recipient: formattedRecipient,
       };
     }
 
     const messageId = data.messages?.[0]?.id?.trim();
     if (!messageId) {
-      console.error("[WhatsApp Cloud API Error] Missing message wamid in 2xx response", {
-        metaAppId: config.metaAppId,
-        appEnv: config.appEnv,
-        httpStatus: response.status,
-      });
       return {
         ok: false,
         status: 502,
-        error:
-          config.appEnv === "production"
-            ? `Unable to confirm WhatsApp OTP delivery. Please retry or contact MSN Communications support at ${CENTER_SUPPORT.phone} or ${CENTER_SUPPORT.email}.`
-            : `Meta WhatsApp API (App ID ${config.metaAppId}) returned 2xx without a message wamid.`,
+        metaStatus: response.status,
+        error: `Meta WhatsApp API (HTTP ${response.status}) did not return a valid messages[0].id for ${formattedRecipient}.`,
+        recipient: formattedRecipient,
       };
     }
 
@@ -159,22 +137,17 @@ export async function sendWhatsAppOtpViaMeta(params: {
       ok: true,
       messageId,
       metaAppId: config.metaAppId,
+      metaStatus: response.status,
+      recipient: formattedRecipient,
     };
   } catch (err) {
-    console.error("[WhatsApp Cloud API Network Error]", {
-      metaAppId: config.metaAppId,
-      appEnv: config.appEnv,
-      error: err instanceof Error ? err.message : "Network error",
-    });
     return {
       ok: false,
       status: 502,
-      error:
-        config.appEnv === "production"
-          ? `Unable to reach WhatsApp service right now. Please retry or contact MSN Communications support at ${CENTER_SUPPORT.phone} or ${CENTER_SUPPORT.email}.`
-          : `Failed to reach Meta WhatsApp Business API (App ID ${config.metaAppId}): ${
-              err instanceof Error ? err.message : "Network error"
-            }`,
+      error: `Failed to reach Meta WhatsApp Business API (App ID ${config.metaAppId}) for ${formattedRecipient}: ${
+        err instanceof Error ? err.message : "Network error"
+      }`,
+      recipient: formattedRecipient,
     };
   }
 }
