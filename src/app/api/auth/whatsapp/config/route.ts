@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { CENTER_SUPPORT } from "@/lib/constants";
 import { getWhatsAppServerConfig } from "@/lib/server/auth-config";
 import { getSmsServerConfig } from "@/lib/server/sms-client";
 
@@ -9,6 +10,7 @@ export async function GET() {
   const config = getWhatsAppServerConfig();
   const smsConfig = getSmsServerConfig();
   return NextResponse.json({
+    appEnv: config.appEnv,
     metaAppId: config.metaAppId,
     graphApiVersion: config.graphApiVersion,
     whatsappConfigured: config.whatsappConfigured,
@@ -18,6 +20,8 @@ export async function GET() {
     smsConfigured: smsConfig.smsConfigured,
     smsProvider: smsConfig.provider,
     missingEnvKeys: config.missingWhatsAppKeys,
+    supportPhone: CENTER_SUPPORT.phone,
+    supportEmail: CENTER_SUPPORT.email,
     deliveryMode: config.whatsappConfigured
       ? "whatsapp"
       : config.allowDevFallback
