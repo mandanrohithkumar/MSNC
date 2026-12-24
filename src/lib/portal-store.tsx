@@ -595,6 +595,35 @@ function migrateLegacyApplicationRecord(
   };
 }
 
+// Legacy seeded mock/placeholder customer accounts to purge from existing browser caches
+const LEGACY_MOCK_CUSTOMER_IDS = new Set([
+  "USR-CUST-001",
+  "USR-CUST-002",
+  "USR-CUST-003",
+]);
+const LEGACY_MOCK_CUSTOMER_EMAILS = new Set([
+  "rohith.kumar@gmail.com",
+  "anitha.reddy@gmail.com",
+  "karthik.verma@gmail.com",
+]);
+const LEGACY_MOCK_CUSTOMER_PHONES = new Set([
+  "9848012345",
+  "9701234567",
+  "9123456780",
+]);
+
+function isLegacyMockCustomer(acc: RegisteredCustomerCredential): boolean {
+  const id = (acc.account?.id ?? "").trim();
+  const email = (acc.email || acc.account?.email || "").trim().toLowerCase();
+  const phone = normalizeCustomerPhoneKey(acc.phone || acc.account?.phone || "");
+  if (id.includes("900423") || phone.includes("900423")) return false;
+  return (
+    LEGACY_MOCK_CUSTOMER_IDS.has(id) ||
+    LEGACY_MOCK_CUSTOMER_EMAILS.has(email) ||
+    LEGACY_MOCK_CUSTOMER_PHONES.has(phone)
+  );
+}
+
 function readPersistedState(): PortalState | null {
   if (typeof window === "undefined") return null;
   try {
@@ -628,19 +657,26 @@ function readPersistedState(): PortalState | null {
     );
     const revokedSet = new Set(revokedUserIds);
 
-    // Never overwrite existing stored users with empty defaults, and never resurrect revoked users
+    // Never overwrite existing stored users with empty defaults, never resurrect revoked users,
+    // and permanently filter out legacy fake/seeded mock customers.
     const appRegistered = Array.isArray(parsed.registeredAccounts)
       ? parsed.registeredAccounts
           .map(normalizeRegisteredAccount)
           .filter(
             (acc) =>
-              !revokedSet.has(acc.account.id) && !revokedSet.has(acc.email.toLowerCase())
+              !isLegacyMockCustomer(acc) &&
+              !revokedSet.has(acc.account.id) &&
+              !revokedSet.has(acc.email.toLowerCase())
           )
+      : [];
+
+    const diskRegistered = storedUsers
+      ? storedUsers.customers.filter((acc) => !isLegacyMockCustomer(acc))
       : [];
 
     let normalizedRegistered: RegisteredCustomerCredential[];
     if (storedUsers) {
-      normalizedRegistered = mergeCustomerPools(storedUsers.customers, appRegistered);
+      normalizedRegistered = mergeCustomerPools(diskRegistered, appRegistered);
     } else if (Array.isArray(parsed.registeredAccounts)) {
       normalizedRegistered = appRegistered;
     } else {

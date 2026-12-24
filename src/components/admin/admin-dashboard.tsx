@@ -207,22 +207,10 @@ export function AdminDashboard({
       badge: state.services.length,
     },
     {
-      id: "applications",
-      label: "Applications",
-      icon: <FileSpreadsheet className="h-4 w-4" />,
-      badge: state.applications.length,
-    },
-    {
       id: "payments",
       label: "Revenue & Ledger",
       icon: <CreditCard className="h-4 w-4" />,
       badge: state.transactions.length,
-    },
-    {
-      id: "grievances",
-      label: "Grievances",
-      icon: <MessageSquareWarning className="h-4 w-4" />,
-      badge: openGrievancesCount,
     },
     {
       id: "logs",
@@ -235,12 +223,6 @@ export function AdminDashboard({
       label: "Accounts Mgmt",
       icon: <Users className="h-4 w-4" />,
       badge: state.registeredAccounts.length + state.staffAccounts.length,
-    },
-    {
-      id: "portals",
-      label: "Govt Portals",
-      icon: <Globe className="h-4 w-4" />,
-      badge: uniquePortalDomains.length,
     },
     {
       id: "settings",
@@ -319,154 +301,9 @@ export function AdminDashboard({
 
         {/* RIGHT MAIN WORKSPACE */}
         <div className="min-w-0 space-y-6">
-          {/* Top Console Header with Meeseva / Online / Revenue Pills */}
-          <section className="hero-surface rounded-3xl p-5 sm:p-6">
-            <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
-              <div className="space-y-1.5">
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-0.5 text-[11px] font-semibold text-amber-500">
-                  <ShieldCheck className="h-3.5 w-3.5" />
-                  Super Admin Control Console
-                </span>
-                <h1 className="text-2xl font-extrabold tracking-tight text-[var(--text-primary)] sm:text-3xl">
-                  {t.heroTitleAdmin}
-                </h1>
-                <p className="max-w-2xl text-xs leading-relaxed text-[var(--text-secondary)] sm:text-sm">
-                  {t.heroSubtitleAdmin}
-                </p>
-              </div>
-
-              {/* Top Header Pills: Meeseva / Online / Revenue */}
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTab("services");
-                    setSvcGroupFilter("meeseva");
-                  }}
-                  className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-bold transition ${
-                    tab === "services" && svcGroupFilter === "meeseva"
-                      ? "pill-nav-active shadow-xs"
-                      : "border-[var(--border-subtle)] bg-[var(--bg-surface-strong)] text-[var(--text-primary)] hover:border-amber-400/60"
-                  }`}
-                >
-                  <Layers className="h-3.5 w-3.5 text-amber-500" />
-                  <span>Meeseva</span>
-                  <span className="rounded-full bg-amber-500/15 px-2 py-0.5 font-mono text-[11px] text-amber-500">
-                    {meesevaCount}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTab("services");
-                    setSvcGroupFilter("online");
-                  }}
-                  className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-bold transition ${
-                    tab === "services" && svcGroupFilter === "online"
-                      ? "pill-nav-active shadow-xs"
-                      : "border-[var(--border-subtle)] bg-[var(--bg-surface-strong)] text-[var(--text-primary)] hover:border-sky-400/60"
-                  }`}
-                >
-                  <Globe className="h-3.5 w-3.5 text-sky-500" />
-                  <span>Online</span>
-                  <span className="rounded-full bg-sky-500/15 px-2 py-0.5 font-mono text-[11px] text-sky-500">
-                    {onlineCount}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setTab("payments")}
-                  className="inline-flex items-center gap-2 rounded-full border border-emerald-500/35 bg-emerald-500/12 px-3.5 py-2 text-xs font-bold text-emerald-500 transition hover:bg-emerald-500/20"
-                >
-                  <IndianRupee className="h-3.5 w-3.5" />
-                  <span>Revenue</span>
-                  <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 font-mono text-[11px]">
-                    {formatINR(totalPayments)}
-                  </span>
-                </button>
-              </div>
-            </div>
-
-            {/* 5 KPI Summary Cards */}
-            <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
-              <KpiCard
-                icon={<Users className="h-4 w-4 text-sky-400" />}
-                label="Total Customers"
-                value={String(state.registeredAccounts.length)}
-              />
-              <KpiCard
-                icon={<UserCheck className="h-4 w-4 text-indigo-400" />}
-                label="Registered Owners"
-                value={String(state.staffAccounts.filter((s) => s.role === "owner").length)}
-              />
-              <KpiCard
-                icon={<Clock className="h-4 w-4 text-amber-400" />}
-                label="Pending Tasks"
-                value={String(pendingCount)}
-              />
-              <KpiCard
-                icon={<CheckCircle2 className="h-4 w-4 text-emerald-400" />}
-                label="Completed Tasks"
-                value={String(completedCount)}
-              />
-              <KpiCard
-                icon={<IndianRupee className="h-4 w-4 text-emerald-400" />}
-                label="Total Payments"
-                value={formatINR(totalPayments)}
-                highlight
-              />
-            </div>
-          </section>
-
-          {/* TAB: Services Catalog (Official Dept Shortcuts + All Catalog Services Table) */}
+          {/* TAB: Services Catalog (All Catalog Services Table — zero horizontal scroll) */}
           {tab === "services" && (
             <div className="space-y-6 animate-fade-up">
-              {/* Official Dept Shortcuts */}
-              <section className="locker-section-card space-y-3.5 !p-4 sm:!p-5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h2 className="text-sm font-extrabold uppercase tracking-wider text-[var(--text-primary)]">
-                      Official Dept Shortcuts
-                    </h2>
-                    <p className="text-xs text-[var(--text-muted)]">
-                      One-click official Telangana &amp; citizen department portals
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setTab("portals")}
-                    className="portal-btn-secondary !h-8 !rounded-full !px-3.5 !text-[11px] font-bold"
-                  >
-                    <Globe className="h-3.5 w-3.5 text-sky-500" />
-                    <span>Manage Govt Portals</span>
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                  {OFFICIAL_DEPT_SHORTCUTS.map((portal) => (
-                    <a
-                      key={portal.name}
-                      href={portal.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="group flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2.5 transition hover:border-sky-400/60"
-                    >
-                      <div className="min-w-0">
-                        <p className="truncate text-xs font-bold text-[var(--text-primary)]">
-                          {portal.name}
-                        </p>
-                        <p className="truncate text-[10px] text-[var(--text-muted)]">
-                          {portal.dept}
-                        </p>
-                      </div>
-                      <ExternalLink className="h-3.5 w-3.5 shrink-0 text-sky-500 transition group-hover:translate-x-0.5" />
-                    </a>
-                  ))}
-                </div>
-              </section>
-
               {/* All Catalog Services Table */}
               <section className="glass-panel overflow-hidden rounded-2xl">
                 <div className="flex flex-col gap-3 border-b border-[var(--border-subtle)] p-4 sm:flex-row sm:items-center sm:justify-between">
@@ -493,7 +330,7 @@ export function AdminDashboard({
                       </button>
                     ))}
                   </div>
-                  <div className="relative w-full sm:w-72">
+                  <div className="relative w-full sm:w-64">
                     <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
                     <input
                       value={svcSearch}
@@ -504,16 +341,16 @@ export function AdminDashboard({
                   </div>
                 </div>
 
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[980px] text-left text-xs">
+                <div className="w-full overflow-hidden">
+                  <table className="w-full table-fixed text-left text-xs">
                     <thead>
-                      <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                        <th className="px-4 py-3">Service</th>
-                        <th className="px-4 py-3">Category</th>
-                        <th className="px-4 py-3">Fee &amp; ETA</th>
-                        <th className="px-4 py-3">Official Website URL</th>
-                        <th className="px-4 py-3">Active</th>
-                        <th className="px-4 py-3 text-right">Details</th>
+                      <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                        <th className="w-[30%] px-3 py-3">Service</th>
+                        <th className="hidden w-[16%] px-2 py-3 md:table-cell">Category</th>
+                        <th className="w-[14%] px-2 py-3">Fee / ETA</th>
+                        <th className="hidden w-[18%] px-2 py-3 xl:table-cell">Official URL</th>
+                        <th className="w-[10%] px-2 py-3 text-center">Active</th>
+                        <th className="w-[22%] px-3 py-3 text-right">Details</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[var(--border-subtle)]">
@@ -523,38 +360,45 @@ export function AdminDashboard({
 
                         return (
                           <tr key={svc.id} className="transition hover:bg-[var(--bg-elevated)]/55">
-                            <td className="max-w-[230px] px-4 py-3">
-                              <p className="font-semibold text-[var(--text-primary)]">{svc.title}</p>
+                            <td className="px-3 py-3 align-top">
+                              <p className="break-words font-semibold text-[var(--text-primary)]">
+                                {svc.title}
+                              </p>
                               <p className="truncate text-[11px] text-[var(--text-muted)]">
                                 {svc.description}
                               </p>
-                              <span className="mt-1 inline-block rounded bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-muted)]">
-                                {svc.id}
-                              </span>
+                              <div className="mt-1 flex flex-wrap items-center gap-1">
+                                <span className="rounded bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-muted)]">
+                                  {svc.id}
+                                </span>
+                                <span className="rounded bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)] md:hidden">
+                                  {svc.group === "meeseva" ? "MeeSeva" : svc.categoryName}
+                                </span>
+                              </div>
                             </td>
-                            <td className="px-4 py-3 text-[var(--text-secondary)]">
-                              <span className="rounded-md bg-[var(--bg-elevated)] px-2 py-0.5 text-[10px] font-semibold">
+                            <td className="hidden px-2 py-3 align-top text-[var(--text-secondary)] md:table-cell">
+                              <span className="inline-block break-words rounded-md bg-[var(--bg-elevated)] px-2 py-0.5 text-[10px] font-semibold">
                                 {svc.group === "meeseva" ? "MeeSeva" : svc.categoryName}
                               </span>
                             </td>
-                            <td className="px-4 py-3">
-                              <p className="font-bold text-emerald-400">{formatINR(svc.price)}</p>
+                            <td className="px-2 py-3 align-top">
+                              <p className="font-bold text-emerald-500">{formatINR(svc.price)}</p>
                               <p className="text-[11px] text-[var(--text-secondary)]">
                                 {svc.waitingTime}
                               </p>
                             </td>
-                            <td className="max-w-[210px] px-4 py-3">
+                            <td className="hidden px-2 py-3 align-top xl:table-cell">
                               <a
                                 href={svc.officialUrl}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="inline-flex max-w-full items-center gap-1 truncate text-sky-400 hover:underline"
+                                className="inline-flex max-w-full items-center gap-1 text-sky-500 hover:underline"
                               >
                                 <span className="truncate">{svc.officialUrl}</span>
                                 <ExternalLink className="h-3 w-3 shrink-0" />
                               </a>
                             </td>
-                            <td className="px-4 py-3">
+                            <td className="px-2 py-3 text-center align-top">
                               <button
                                 type="button"
                                 role="switch"
@@ -574,29 +418,22 @@ export function AdminDashboard({
                                 />
                               </button>
                             </td>
-                            <td className="px-4 py-3 text-right">
-                              <div className="inline-flex flex-col items-end gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/75 px-3 py-2 text-right">
+                            <td className="px-3 py-3 text-right align-top">
+                              <div className="inline-flex max-w-full flex-col items-end gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/75 px-2.5 py-2 text-right">
                                 <div className="flex flex-wrap items-center justify-end gap-1">
                                   <span className="rounded-full bg-[var(--bg-surface-strong)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)]">
-                                    {docsCount} Docs Required • Basic Info
+                                    {docsCount} Docs
                                   </span>
                                   {customCount > 0 && (
-                                    <span className="badge-amber rounded-full px-2 py-0.5 text-[10px] font-bold">
-                                      +{customCount} Box{customCount > 1 ? "es" : ""}
+                                    <span className="badge-amber rounded-full px-1.5 py-0.5 text-[10px] font-bold">
+                                      +{customCount}
                                     </span>
                                   )}
                                 </div>
                                 <button
                                   type="button"
                                   onClick={() => setConfiguringServiceId(svc.id)}
-                                  className="text-[11px] font-medium text-sky-400 hover:underline"
-                                >
-                                  View / Configure Details
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setConfiguringServiceId(svc.id)}
-                                  className="portal-btn-primary !h-7 !rounded-lg !px-3 !text-[11px] font-bold"
+                                  className="portal-btn-primary !h-7 !rounded-lg !px-2.5 !text-[11px] font-bold"
                                 >
                                   <Edit3 className="h-3 w-3" />
                                   <span>Edit</span>

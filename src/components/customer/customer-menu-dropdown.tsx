@@ -66,6 +66,8 @@ interface CustomerMenuDropdownProps {
   onRunSearch: (query: string) => void;
   onViewReceipt?: (txn: TransactionRecord) => void;
   onSwitchBackToOwner?: () => void;
+  onOpenAdminConsole?: () => void;
+  onOpenInboxAlert?: () => void;
 }
 
 const LANGUAGE_OPTIONS: Array<{
@@ -85,11 +87,14 @@ export function CustomerMenuDropdown({
   onRunSearch,
   onViewReceipt,
   onSwitchBackToOwner,
+  onOpenAdminConsole,
+  onOpenInboxAlert,
 }: CustomerMenuDropdownProps) {
   const {
     state,
     t,
     setLanguage,
+    switchRole,
     signOut,
     sendCustomerReply,
     sendCustomerSupportMessage,
@@ -398,24 +403,63 @@ export function CustomerMenuDropdown({
           })}
         </div>
 
-        {/* Subtle Owner return switcher ONLY if an authenticated Owner is previewing Customer View */}
-        {onSwitchBackToOwner && (
-          <div className="mt-2 border-t border-[var(--border-subtle)] pt-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                onCloseAll();
-                onSwitchBackToOwner();
-              }}
-              className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-semibold text-sky-500 transition hover:bg-sky-500/10"
-            >
-              <Shield className="h-4 w-4 shrink-0" />
-              <span>Owner View</span>
-            </button>
+        {/* Super Admin / Owner Extra Menu Controls (keeps Language, Profile, Inbox & Outbox intact) */}
+        {(user.role === "admin" || user.role === "owner") && (
+          <div className="mt-2 space-y-0.5 border-t border-[var(--border-subtle)] pt-1.5">
+            {user.role === "admin" && onOpenAdminConsole && (
+              <button
+                type="button"
+                onClick={() => {
+                  onCloseAll();
+                  onOpenAdminConsole();
+                }}
+                className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-semibold text-amber-500 transition hover:bg-amber-500/10"
+              >
+                <UserCheck className="h-4 w-4 shrink-0" />
+                <span>Admin Controls</span>
+              </button>
+            )}
+            {onOpenInboxAlert && (
+              <button
+                type="button"
+                onClick={() => {
+                  onCloseAll();
+                  onOpenInboxAlert();
+                }}
+                className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-semibold text-emerald-500 transition hover:bg-emerald-500/10"
+              >
+                <MessageSquare className="h-4 w-4 shrink-0" />
+                <span>Message Alert / SMS Alert</span>
+              </button>
+            )}
+            <div className="px-3 pt-1">
+              <p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                Switch Role
+              </p>
+              <div className="grid grid-cols-3 gap-1">
+                {(["customer", "owner", "admin"] as const).map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => {
+                      onCloseAll();
+                      switchRole(r);
+                    }}
+                    className={`rounded-md px-1.5 py-1 text-[10px] font-bold capitalize transition ${
+                      user.role === r
+                        ? "pill-nav-active"
+                        : "bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    {r === "admin" ? "Admin" : r}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
         )}
 
-        {/* Sign Out at Bottom */}
+        {/* Sign Out */}
         <div className="mt-2 border-t border-[var(--border-subtle)] pt-1.5">
           <button
             type="button"
@@ -428,6 +472,21 @@ export function CustomerMenuDropdown({
             <LogOut className="h-4 w-4 shrink-0" />
             <span>{t.signOut}</span>
           </button>
+
+          {/* Owner View explicitly placed BELOW Sign Out for Owner & Super Admin */}
+          {onSwitchBackToOwner && (
+            <button
+              type="button"
+              onClick={() => {
+                onCloseAll();
+                onSwitchBackToOwner();
+              }}
+              className="mt-0.5 flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-semibold text-sky-500 transition hover:bg-sky-500/10"
+            >
+              <Shield className="h-4 w-4 shrink-0" />
+              <span>{user.role === "owner" ? "Open Owner View" : "Owner View"}</span>
+            </button>
+          )}
         </div>
       </div>
 

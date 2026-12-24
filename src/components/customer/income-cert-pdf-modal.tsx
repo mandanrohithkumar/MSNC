@@ -474,16 +474,16 @@ export function IncomeCertPdfModal({
       role="dialog"
       aria-modal="true"
       aria-label="Income Certificate PDF Preview"
-      className="ration-print-host fixed inset-0 z-[90] flex flex-col bg-slate-950/75 backdrop-blur-md"
+      className="ration-print-host fixed inset-0 z-[90] flex flex-col bg-slate-100 text-slate-900"
     >
       {/* Top Preview Controls Bar */}
-      <div className="shrink-0 border-b border-white/10 bg-slate-900/95 px-4 py-3 text-white shadow-lg no-print sm:px-6">
+      <div className="shrink-0 border-b border-slate-200 bg-white px-4 py-3 text-slate-900 shadow-xs no-print sm:px-6">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
             <h2 className="text-sm font-extrabold sm:text-base">
               Review Income Certificate PDF Before Dispatch
             </h2>
-            <p className="text-[11px] text-slate-300 sm:text-xs">
+            <p className="text-[11px] text-slate-600 sm:text-xs">
               Verify Tahsildar jurisdiction, income totals, declaration, and signatures before submitting.
             </p>
           </div>
@@ -542,7 +542,7 @@ export function IncomeCertPdfModal({
               type="button"
               onClick={onClose}
               aria-label="Close preview"
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-300 transition hover:bg-white/10 hover:text-white"
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-600 transition hover:bg-white/10 hover:text-white"
             >
               <X className="h-4 w-4" />
             </button>
@@ -553,7 +553,7 @@ export function IncomeCertPdfModal({
       {/* Scrollable Preview Area */}
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-5 sm:px-6">
         {/* Verification Strip */}
-        <div className="mx-auto mb-5 max-w-[210mm] rounded-2xl border border-white/15 bg-slate-900/90 p-3.5 text-white shadow-xl no-print">
+        <div className="mx-auto mb-5 max-w-[210mm] rounded-2xl border border-slate-200 bg-white p-3.5 text-slate-900 shadow-sm no-print">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
             <p className="text-xs font-bold uppercase tracking-wider text-sky-300">
               Income Certificate Verification Check
@@ -578,7 +578,7 @@ export function IncomeCertPdfModal({
 
               {/* Shared Signature Ink Toggle */}
               <div className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/5 px-2 py-0.5">
-                <span className="mr-0.5 text-[10px] text-slate-300">Ink:</span>
+                <span className="mr-0.5 text-[10px] text-slate-600">Ink:</span>
                 {(
                   [
                     { id: "black", label: "Black", color: SIGNATURE_INK_HEX.black },
@@ -593,7 +593,7 @@ export function IncomeCertPdfModal({
                       onClick={() => setField("signatureInk", opt.id)}
                       aria-pressed={active}
                       className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-bold transition ${
-                        active ? "bg-white text-slate-900" : "text-slate-300 hover:text-white"
+                        active ? "bg-white text-slate-900" : "text-slate-600 hover:text-white"
                       }`}
                     >
                       <span

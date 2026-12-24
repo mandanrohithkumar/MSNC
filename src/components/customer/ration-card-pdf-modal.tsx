@@ -469,18 +469,18 @@ export function RationCardPdfModal({
       role="dialog"
       aria-modal="true"
       aria-label="Ration Card Application PDF Preview"
-      className="ration-print-host fixed inset-0 z-[90] flex flex-col bg-slate-950/75 backdrop-blur-md"
+      className="ration-print-host fixed inset-0 z-[90] flex flex-col bg-slate-100 text-slate-900"
     >
-      {/* Top Preview Notification & Controls Bar */}
-      <div className="shrink-0 border-b border-white/10 bg-slate-900/95 px-4 py-3 text-white shadow-lg no-print sm:px-6">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3">
+      {/* Top Preview Notification & Controls Bar (Clean Light Theme) */}
+      <div className="shrink-0 border-b border-slate-200 bg-white px-4 py-3 text-slate-900 shadow-xs no-print sm:px-6">
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
-            <h2 className="text-sm font-extrabold sm:text-base">
+            <h2 className="text-sm font-extrabold text-slate-900 sm:text-base">
               Review Submitted Ration Card PDF Before Dispatch
             </h2>
-            <p className="text-[11px] text-slate-300 sm:text-xs">
+            <p className="text-[11px] text-slate-600 sm:text-xs">
               Verify auto-filled lines against your documents, use{" "}
-              <strong className="text-amber-300">Edit</strong> to adjust fields inline, then confirm submission.
+              <strong className="text-amber-600">Edit</strong> to adjust fields inline, then confirm submission.
             </p>
           </div>
 
@@ -490,8 +490,8 @@ export function RationCardPdfModal({
               onClick={handleToggleEditOrSave}
               className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
                 editMode
-                  ? "bg-emerald-500 text-white hover:bg-emerald-600"
-                  : "border border-white/20 bg-white/10 text-white hover:bg-white/20"
+                  ? "bg-emerald-600 text-white hover:bg-emerald-700"
+                  : "border border-slate-300 bg-white text-slate-800 hover:bg-slate-50"
               }`}
             >
               {editMode ? (
@@ -510,7 +510,7 @@ export function RationCardPdfModal({
             <button
               type="button"
               onClick={() => openCleanPrintWindow(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-sky-400/40 bg-sky-500/20 px-3.5 py-2 text-xs font-bold text-sky-200 transition hover:bg-sky-500/30"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-sky-300 bg-sky-50 px-3.5 py-2 text-xs font-bold text-sky-700 transition hover:bg-sky-100"
             >
               <Download className="h-3.5 w-3.5" />
               <span>Download PDF</span>
@@ -519,7 +519,7 @@ export function RationCardPdfModal({
             <button
               type="button"
               onClick={() => openCleanPrintWindow(false)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-white/20"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-800 transition hover:bg-slate-50"
             >
               <Printer className="h-3.5 w-3.5" />
               <span>Print Form</span>
@@ -528,7 +528,7 @@ export function RationCardPdfModal({
             <button
               type="button"
               onClick={() => onConfirmSubmit(draft, cleanedSigUrl)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 px-4 py-2 text-xs font-extrabold text-white shadow-lg transition hover:brightness-110"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 px-4 py-2 text-xs font-extrabold text-white shadow-sm transition hover:brightness-105"
             >
               <Send className="h-3.5 w-3.5" />
               <span>Confirm &amp; Submit to Owner Queue</span>
@@ -538,7 +538,7 @@ export function RationCardPdfModal({
               type="button"
               onClick={onClose}
               aria-label="Close preview"
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-300 transition hover:bg-white/10 hover:text-white"
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
             >
               <X className="h-4 w-4" />
             </button>
@@ -546,119 +546,122 @@ export function RationCardPdfModal({
         </div>
       </div>
 
-      {/* Scrollable Workspace: Verification Strip + Locked 2-Page A4 Preview */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-5 sm:px-6">
-        {/* Document-Backed Auto-Fill Verification Strip (Outside official A4 sheets) */}
-        <div className="mx-auto mb-5 max-w-[210mm] rounded-2xl border border-white/15 bg-slate-900/90 p-3.5 text-white shadow-xl no-print">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
-            <p className="text-xs font-bold uppercase tracking-wider text-sky-300">
-              Auto-Fill &amp; Document Verification Check
-            </p>
-            <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
-              {mismatchCount > 0 ? (
-                <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/20 px-2.5 py-0.5 text-rose-300">
-                  <ShieldAlert className="h-3.5 w-3.5" />
-                  {mismatchCount} Mismatch{mismatchCount === 1 ? "" : "es"}
-                </span>
-              ) : warningCount > 0 ? (
-                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2.5 py-0.5 text-amber-300">
-                  <AlertTriangle className="h-3.5 w-3.5" />
-                  {warningCount} Notice{warningCount === 1 ? "" : "s"}
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-emerald-300">
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  All Checks Verified
-                </span>
-              )}
-              {sigStatus === "ready" && (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-emerald-300">
-                  <span>Shadow &amp; Noise Removed</span>
-                  <span
-                    className="h-2 w-2 rounded-full ring-1 ring-white/50"
-                    style={{
-                      backgroundColor: SIGNATURE_INK_HEX[draft.signatureInk ?? "black"],
-                    }}
-                  />
-                  <span>{draft.signatureInk === "blue" ? "Blue Ink" : "Black Ink"}</span>
-                </span>
-              )}
-              {sigStatus === "processing" && (
-                <span className="rounded-full bg-sky-500/20 px-2.5 py-0.5 text-sky-300">
-                  Cleaning Signature...
-                </span>
-              )}
-              {sigStatus === "non-image" && (
-                <span className="rounded-full bg-amber-500/20 px-2.5 py-0.5 text-amber-300">
-                  PDF signature attached (upload image for transparent line placement)
-                </span>
-              )}
-            </div>
-          </div>
-
-          <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {verificationItems.map((item) => (
-              <div
-                key={item.id}
-                className={`rounded-xl border px-2.5 py-2 text-[11px] ${
-                  item.status === "mismatch"
-                    ? "border-rose-500/40 bg-rose-500/12 text-rose-100"
-                    : item.status === "warning"
-                      ? "border-amber-500/35 bg-amber-500/10 text-amber-100"
-                      : "border-emerald-500/30 bg-emerald-500/10 text-emerald-100"
-                }`}
-              >
-                <div className="flex items-center gap-1.5 font-bold">
-                  {item.status === "verified" ? (
-                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                  ) : item.status === "warning" ? (
-                    <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                  ) : (
-                    <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-rose-400" />
-                  )}
-                  <span>{item.label}</span>
-                </div>
-                <p className="mt-0.5 text-[10.5px] opacity-90">{item.detail}</p>
+      {/* Side-by-Side Split Workspace: Verification Panel (Left) + Locked 2-Page A4 Preview (Right) */}
+      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-6 lg:overflow-hidden">
+        <div className="mx-auto grid h-full max-w-[1440px] grid-cols-1 gap-5 lg:grid-cols-[360px_minmax(0,1fr)]">
+          {/* LEFT: Light-Theme Auto-Fill & Document Verification Check */}
+          <aside className="rounded-2xl border border-slate-200 bg-white p-4 text-slate-900 shadow-sm no-print lg:h-full lg:overflow-y-auto">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+              <p className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
+                Auto-Fill &amp; Document Verification Check
+              </p>
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+                {mismatchCount > 0 ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2.5 py-0.5 text-rose-700 ring-1 ring-rose-200">
+                    <ShieldAlert className="h-3.5 w-3.5" />
+                    {mismatchCount} Mismatch{mismatchCount === 1 ? "" : "es"}
+                  </span>
+                ) : warningCount > 0 ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-amber-700 ring-1 ring-amber-200">
+                    <AlertTriangle className="h-3.5 w-3.5" />
+                    {warningCount} Notice{warningCount === 1 ? "" : "s"}
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-emerald-700 ring-1 ring-emerald-200">
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    All Checks Verified
+                  </span>
+                )}
+                {sigStatus === "ready" && (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-emerald-700 ring-1 ring-emerald-200">
+                    <span>Shadow &amp; Noise Removed</span>
+                    <span
+                      className="h-2 w-2 rounded-full ring-1 ring-slate-300"
+                      style={{
+                        backgroundColor: SIGNATURE_INK_HEX[draft.signatureInk ?? "black"],
+                      }}
+                    />
+                    <span>{draft.signatureInk === "blue" ? "Blue Ink" : "Black Ink"}</span>
+                  </span>
+                )}
+                {sigStatus === "processing" && (
+                  <span className="rounded-full bg-sky-50 px-2.5 py-0.5 text-sky-700 ring-1 ring-sky-200">
+                    Cleaning Signature...
+                  </span>
+                )}
+                {sigStatus === "non-image" && (
+                  <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-amber-700 ring-1 ring-amber-200">
+                    PDF signature attached (upload image for transparent line placement)
+                  </span>
+                )}
               </div>
-            ))}
-          </div>
-
-          {/* Scoped Edit-mode metadata fields (Email & Notes kept outside official PDF geometry) */}
-          {editMode && (
-            <div className="mt-3 grid grid-cols-1 gap-2 border-t border-white/10 pt-2.5 sm:grid-cols-2">
-              <label className="text-[11px]">
-                <span className="mb-1 block font-semibold text-slate-300">
-                  Applicant Email ID (Verification Record)
-                </span>
-                <input
-                  type="email"
-                  value={draft.emailId}
-                  onChange={(e) => updateField("emailId", e.target.value)}
-                  className="h-8 w-full rounded-lg border border-sky-400/50 bg-slate-950/70 px-2.5 text-xs text-white focus:outline-none"
-                />
-              </label>
-              <label className="text-[11px]">
-                <span className="mb-1 block font-semibold text-slate-300">
-                  Verification Notes for Owner
-                </span>
-                <input
-                  type="text"
-                  value={draft.verificationNotes}
-                  onChange={(e) => updateField("verificationNotes", e.target.value)}
-                  placeholder="Optional verification notes..."
-                  className="h-8 w-full rounded-lg border border-sky-400/50 bg-slate-950/70 px-2.5 text-xs text-white focus:outline-none"
-                />
-              </label>
             </div>
-          )}
-        </div>
 
-        {/* Locked Exact 2-Page A4 PDF Replica (protected from UI auto-translation) */}
-        <div
-          id="ration-pdf-print-root"
-          data-no-translate="true"
-          className="mx-auto flex flex-col items-center gap-6 overflow-x-auto pb-8"
-        >
+            <div className="mt-3 space-y-2">
+              {verificationItems.map((item) => (
+                <div
+                  key={item.id}
+                  className={`rounded-xl border px-3 py-2.5 text-[11px] ${
+                    item.status === "mismatch"
+                      ? "border-rose-200 bg-rose-50 text-rose-900"
+                      : item.status === "warning"
+                        ? "border-amber-200 bg-amber-50 text-amber-900"
+                        : "border-emerald-200 bg-emerald-50 text-emerald-900"
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5 font-bold">
+                    {item.status === "verified" ? (
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                    ) : item.status === "warning" ? (
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                    ) : (
+                      <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-rose-600" />
+                    )}
+                    <span>{item.label}</span>
+                  </div>
+                  <p className="mt-0.5 text-[10.5px] opacity-85">{item.detail}</p>
+                </div>
+              ))}
+            </div>
+
+            {/* Scoped Edit-mode metadata fields */}
+            {editMode && (
+              <div className="mt-3 space-y-2.5 border-t border-slate-200 pt-3">
+                <label className="block text-[11px]">
+                  <span className="mb-1 block font-semibold text-slate-700">
+                    Applicant Email ID (Verification Record)
+                  </span>
+                  <input
+                    type="email"
+                    value={draft.emailId}
+                    onChange={(e) => updateField("emailId", e.target.value)}
+                    className="h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900 focus:border-sky-500 focus:outline-none"
+                  />
+                </label>
+                <label className="block text-[11px]">
+                  <span className="mb-1 block font-semibold text-slate-700">
+                    Verification Notes for Owner
+                  </span>
+                  <input
+                    type="text"
+                    value={draft.verificationNotes}
+                    onChange={(e) => updateField("verificationNotes", e.target.value)}
+                    placeholder="Optional verification notes..."
+                    className="h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900 focus:border-sky-500 focus:outline-none"
+                  />
+                </label>
+              </div>
+            )}
+          </aside>
+
+          {/* RIGHT: Scrollable Official 2-Page A4 PDF Preview */}
+          <div className="min-w-0 lg:h-full lg:overflow-y-auto lg:pr-1">
+            {/* Locked Exact 2-Page A4 PDF Replica (protected from UI auto-translation) */}
+            <div
+              id="ration-pdf-print-root"
+              data-no-translate="true"
+              className="mx-auto flex flex-col items-center gap-6 overflow-x-auto pb-8"
+            >
           {/* ================= PAGE 1 ================= */}
           <article className="ration-a4-page relative w-[210mm] min-h-[297mm] shrink-0 bg-white px-[16mm] py-[12mm] text-[#111] shadow-2xl">
             <div
@@ -1258,6 +1261,8 @@ export function RationCardPdfModal({
               </div>
             </div>
           </article>
+            </div>
+          </div>
         </div>
       </div>
     </div>,

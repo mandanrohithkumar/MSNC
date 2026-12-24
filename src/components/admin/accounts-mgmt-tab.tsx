@@ -652,13 +652,13 @@ export function AccountsMgmtTab() {
           </div>
         </div>
 
-        {/* Customers Directory Table */}
+        {/* Customers Directory Table — Unified Fit View (Zero Horizontal Scroll) */}
         {directoryRole === "customers" && (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[1140px] text-left text-xs">
+          <div className="w-full overflow-hidden">
+            <table className="w-full table-fixed text-left text-xs">
               <thead>
-                <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                  <th className="w-10 px-4 py-3.5">
+                <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                  <th className="w-[34px] px-2.5 py-3">
                     <input
                       type="checkbox"
                       aria-label="Select all customers"
@@ -667,24 +667,18 @@ export function AccountsMgmtTab() {
                       className="h-4 w-4 cursor-pointer rounded accent-emerald-500"
                     />
                   </th>
-                  <th className="px-4 py-3.5">CUSTOMER FACE</th>
-                  <th className="px-4 py-3.5">LOGIN ACCOUNT / USERNAME</th>
-                  <th className="px-4 py-3.5">FULL NAME</th>
-                  <th className="px-4 py-3.5">EMAIL ID</th>
-                  <th className="px-4 py-3.5">PHONE NUMBER (+91)</th>
-                  <th className="px-4 py-3.5">CREATED DATE</th>
-                  <th className="px-4 py-3.5">STATUS / LAST LOGIN &amp; LOGOUT</th>
-                  <th className="px-4 py-3.5 text-center">TOTAL LOGINS</th>
-                  <th className="px-4 py-3.5 text-center">TOTAL LOGOUTS</th>
-                  <th className="px-4 py-3.5 text-center">WORKS UPLOADED</th>
-                  <th className="px-4 py-3.5 text-right">ADMIN ACTIONS</th>
+                  <th className="w-[26%] px-2.5 py-3">Customer &amp; Account</th>
+                  <th className="w-[26%] px-2.5 py-3">Contact (Email / +91)</th>
+                  <th className="w-[22%] px-2.5 py-3">Status &amp; Timestamps</th>
+                  <th className="w-[14%] px-2.5 py-3 text-center">Activity</th>
+                  <th className="w-[12%] px-2.5 py-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-subtle)]">
                 {filteredCustomers.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={12}
+                      colSpan={6}
                       className="px-6 py-10 text-center text-sm text-[var(--text-muted)]"
                     >
                       {state.registeredAccounts.length === 0
@@ -992,102 +986,69 @@ function CustomerRow({
   const username = cust.username || `@${cust.email.split("@")[0]}`;
   return (
     <tr className="transition hover:bg-[var(--bg-elevated)]/55">
-      <td className="px-4 py-3.5">
+      <td className="px-2.5 py-3 align-top">
         <input
           type="checkbox"
           aria-label={`Select ${cust.account.name}`}
           checked={checked}
           onChange={onToggleSelect}
-          className="h-4 w-4 cursor-pointer rounded accent-emerald-500"
+          className="mt-1 h-4 w-4 cursor-pointer rounded accent-emerald-500"
         />
       </td>
-      <td className="px-4 py-3.5">
-        {cust.faceVerified && cust.faceSnapshotUrl ? (
-          <div className="flex items-center gap-2">
+      <td className="px-2.5 py-3 align-top">
+        <div className="flex items-start gap-2.5">
+          {cust.faceVerified && cust.faceSnapshotUrl ? (
             <img
               src={cust.faceSnapshotUrl}
               alt={`${cust.account.name} verified face biometric`}
-              className="h-10 w-10 rounded-xl border border-emerald-400/60 object-cover shadow-xs"
+              className="h-9 w-9 shrink-0 rounded-xl border border-emerald-400/60 object-cover shadow-xs"
             />
-            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-0.5 text-[10px] font-bold text-emerald-500">
-              <CheckCircle2 className="h-3 w-3" />
-              Verified
-            </span>
-          </div>
-        ) : (
-          <div className="flex items-center gap-2">
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-xs font-bold text-[var(--text-muted)]">
+          ) : (
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[11px] font-bold text-[var(--text-muted)]">
               {cust.account.avatarInitials}
             </span>
-            <span className="rounded-full bg-[var(--bg-elevated)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-muted)]">
-              No Scan
-            </span>
+          )}
+          <div className="min-w-0">
+            <p className="break-words font-bold text-[var(--text-primary)]">{cust.account.name}</p>
+            <p className="truncate font-mono text-[10px] font-semibold text-sky-500">{username}</p>
+            <p className="truncate text-[10px] uppercase tracking-wide text-[var(--text-muted)]">
+              {cust.account.id}
+            </p>
           </div>
-        )}
+        </div>
       </td>
-      <td className="px-4 py-3.5">
-        <p className="font-mono font-bold text-sky-500">{username}</p>
-        <p className="text-[10px] uppercase tracking-wide text-[var(--text-muted)]">
-          {cust.account.id} · {cust.account.provider}
+      <td className="px-2.5 py-3 align-top">
+        <p className="break-all text-[11px] text-[var(--text-secondary)]">{cust.email}</p>
+        <p className="mt-0.5 font-mono text-[11px] font-bold text-[var(--text-primary)]">
+          +91 {cust.phone.replace(/\D/g, "").slice(-10)}
         </p>
-      </td>
-      <td className="px-4 py-3.5">
-        <div className="flex items-center gap-1.5">
-          <span className="font-bold text-[var(--text-primary)]">{cust.account.name}</span>
-          {cust.gender && (
-            <span className="badge-slate rounded-md px-1.5 py-0.5 text-[10px] font-semibold">
-              {cust.gender}
+        <div className="mt-1 flex flex-wrap gap-1">
+          {cust.phoneVerified && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-bold text-emerald-600 dark:text-emerald-300">
+              <MessageCircle className="h-2.5 w-2.5" />
+              WA Verified
+            </span>
+          )}
+          {hasLiveOtp && liveOtpCode && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-1.5 py-0.5 font-mono text-[9px] font-bold text-amber-500">
+              <KeyRound className="h-2.5 w-2.5" />
+              {liveOtpCode}
+            </span>
+          )}
+          {cust.paymentStatus === "Paid" && typeof cust.paidAmountInr === "number" && cust.paidAmountInr > 0 && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/15 px-1.5 py-0.5 text-[9px] font-bold text-sky-600 dark:text-sky-300">
+              <CreditCard className="h-2.5 w-2.5" />
+              {formatINR(cust.paidAmountInr)}
             </span>
           )}
         </div>
       </td>
-      <td className="px-4 py-3.5">
-        <p className="text-[var(--text-secondary)]">{cust.email}</p>
-        {hasLiveOtp && liveOtpCode && (
-          <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-500">
-            <KeyRound className="h-2.5 w-2.5" />
-            OTP: {liveOtpCode}
-          </span>
-        )}
-      </td>
-      <td className="px-4 py-3.5">
-        <p className="font-mono font-semibold text-[var(--text-primary)]">
-          +91 {cust.phone.replace(/\D/g, "").slice(-10)}
-        </p>
-        {cust.phoneVerified && (
-          <span
-            title={`Verified via Meta WhatsApp Business API · App ID ${cust.metaAppId ?? META_APP_ID}`}
-            className="mt-1 inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-300"
-          >
-            <MessageCircle className="h-2.5 w-2.5" />
-            WA Verified
-          </span>
-        )}
-        {cust.paymentStatus === "Paid" && typeof cust.paidAmountInr === "number" && cust.paidAmountInr > 0 && (
-          <span
-            title={`${cust.paymentMethod ?? "UPI"}${cust.utrNumber ? ` · UTR ${cust.utrNumber}` : ""}${cust.lastTransactionId ? ` · ${cust.lastTransactionId}` : ""}`}
-            className="mt-1 ml-1 inline-flex items-center gap-1 rounded-full bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold text-sky-600 dark:text-sky-300"
-          >
-            <CreditCard className="h-2.5 w-2.5" />
-            Paid {formatINR(cust.paidAmountInr)}
-          </span>
-        )}
-        {cust.lastTransactionId && (
-          <p className="mt-0.5 font-mono text-[10px] text-[var(--text-muted)]">
-            {cust.lastTransactionId}
-            {cust.paymentMethod ? ` · ${cust.paymentMethod}` : ""}
-          </p>
-        )}
-      </td>
-      <td className="px-4 py-3.5 text-[11px] text-[var(--text-secondary)]">
-        {cust.account.createdAt ? formatDateTime(cust.account.createdAt) : "—"}
-      </td>
-      <td className="px-4 py-3.5">
-        <div className="space-y-1">
+      <td className="px-2.5 py-3 align-top">
+        <div className="space-y-0.5 text-[10px]">
           {cust.isOnline ? (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-500">
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-500">
               <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
-              Active / Logged In
+              Active
             </span>
           ) : (
             <span className="inline-flex items-center gap-1 rounded-full bg-[var(--bg-elevated)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-muted)]">
@@ -1095,36 +1056,38 @@ function CustomerRow({
               Logged Out
             </span>
           )}
-          <p className="text-[11px] text-[var(--text-secondary)]">
+          <p className="text-[var(--text-secondary)]">
+            <span className="font-semibold text-[var(--text-muted)]">Created:</span>{" "}
+            {cust.account.createdAt ? formatDateTime(cust.account.createdAt) : "—"}
+          </p>
+          <p className="text-[var(--text-secondary)]">
             <span className="font-semibold text-[var(--text-muted)]">In:</span>{" "}
             {cust.lastLoginAt ? formatDateTime(cust.lastLoginAt) : "Never"}
           </p>
-          <p className="text-[11px] text-[var(--text-secondary)]">
+          <p className="text-[var(--text-secondary)]">
             <span className="font-semibold text-[var(--text-muted)]">Out:</span>{" "}
             {cust.lastLogoutAt ? formatDateTime(cust.lastLogoutAt) : "—"}
           </p>
         </div>
       </td>
-      <td className="px-4 py-3.5 text-center">
-        <span className="inline-flex min-w-[28px] justify-center rounded-lg bg-sky-500/12 px-2 py-1 font-mono font-bold text-sky-500">
-          {cust.totalLogins ?? 0}
-        </span>
+      <td className="px-2.5 py-3 text-center align-top">
+        <div className="flex flex-wrap items-center justify-center gap-1 text-[10px] font-bold">
+          <span title="Total Logins" className="rounded bg-sky-500/12 px-1.5 py-0.5 font-mono text-sky-500">
+            In {cust.totalLogins ?? 0}
+          </span>
+          <span title="Total Logouts" className="rounded bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[var(--text-secondary)]">
+            Out {cust.totalLogouts ?? 0}
+          </span>
+          <span title="Works Uploaded" className="rounded bg-purple-500/12 px-1.5 py-0.5 font-mono text-purple-500">
+            Docs {worksCount}
+          </span>
+        </div>
       </td>
-      <td className="px-4 py-3.5 text-center">
-        <span className="inline-flex min-w-[28px] justify-center rounded-lg bg-[var(--bg-elevated)] px-2 py-1 font-mono font-bold text-[var(--text-secondary)]">
-          {cust.totalLogouts ?? 0}
-        </span>
-      </td>
-      <td className="px-4 py-3.5 text-center">
-        <span className="inline-flex min-w-[28px] justify-center rounded-lg bg-purple-500/12 px-2 py-1 font-mono font-bold text-purple-500">
-          {worksCount}
-        </span>
-      </td>
-      <td className="px-4 py-3.5 text-right">
+      <td className="px-2.5 py-3 text-right align-top">
         <button
           type="button"
           onClick={onRemove}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/12 px-3 py-1.5 text-xs font-bold text-rose-500 transition hover:bg-rose-500 hover:text-white active:scale-95"
+          className="inline-flex items-center gap-1 rounded-xl border border-rose-500/35 bg-rose-500/12 px-2.5 py-1.5 text-[11px] font-bold text-rose-500 transition hover:bg-rose-500 hover:text-white active:scale-95"
           title="Revoke active session and remove customer login access"
         >
           <UserX className="h-3.5 w-3.5" />

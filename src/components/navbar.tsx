@@ -35,7 +35,7 @@ interface NavbarProps {
   onSelectCustomerTab: (tab: CustomerTab) => void;
   ownerSection?: OwnerNavSection;
   onSelectOwnerSection?: (section: OwnerNavSection) => void;
-  ownerWorkspaceView?: "owner" | "customer";
+  ownerWorkspaceView?: "owner" | "customer" | "admin";
   onSwitchOwnerWorkspace?: (view: "owner" | "customer") => void;
   searchQuery: string;
   onSearchChange: (value: string) => void;
@@ -172,7 +172,7 @@ export function Navbar({
   // Record debounced search queries in Customer View search history
   useEffect(() => {
     if (!user) return;
-    const view: UserRole = user.role === "owner" ? ownerWorkspaceView : user.role;
+    const view: UserRole = user.role === "customer" ? "customer" : ownerWorkspaceView;
     if (view !== "customer") return;
     const trimmed = searchQuery.trim();
     if (trimmed.length < 2) return;
@@ -190,7 +190,8 @@ export function Navbar({
     { id: "locker", label: state.language === "en" ? "documents" : t.navLocker },
   ];
 
-  const effectiveView: UserRole = user.role === "owner" ? ownerWorkspaceView : user.role;
+  const effectiveView: UserRole =
+    user.role === "customer" ? "customer" : ownerWorkspaceView;
 
   const languages: Array<{ code: Language; label: string }> = [
     { code: "en", label: "EN" },
@@ -539,9 +540,15 @@ export function Navbar({
                   }}
                   onViewReceipt={onViewReceipt}
                   onSwitchBackToOwner={
-                    isOwnerSession && onSwitchOwnerWorkspace
+                    (isOwnerSession || user.role === "admin") && onSwitchOwnerWorkspace
                       ? () => onSwitchOwnerWorkspace("owner")
                       : undefined
+                  }
+                  onOpenAdminConsole={
+                    user.role === "admin" ? onOpenAdminConsole : undefined
+                  }
+                  onOpenInboxAlert={
+                    user.role === "admin" || isOwnerSession ? onOpenInbox : undefined
                   }
                 />
               ) : (

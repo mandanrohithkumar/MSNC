@@ -32,7 +32,7 @@ export function PortalShell() {
   const { state, hydrated, switchRole } = usePortal();
   const [customerTab, setCustomerTab] = useState<CustomerTab>("meeseva");
   const [ownerSection, setOwnerSection] = useState<OwnerNavSection>("all");
-  const [ownerWorkspaceView, setOwnerWorkspaceView] = useState<"owner" | "customer">("owner");
+  const [workspaceView, setWorkspaceView] = useState<"customer" | "owner" | "admin">("customer");
   const [searchQuery, setSearchQuery] = useState("");
   const [adminResetSignal, setAdminResetSignal] = useState(0);
 
@@ -50,7 +50,8 @@ export function PortalShell() {
   const user = state.currentUser;
 
   useEffect(() => {
-    setOwnerWorkspaceView("owner");
+    // Always load Customer Page layout first for Customer, Owner, and Super Admin
+    setWorkspaceView("customer");
     setApplyService(null);
   }, [user?.id]);
 
@@ -64,18 +65,19 @@ export function PortalShell() {
     );
   }
 
-  const effectiveWorkspace =
-    user?.role === "owner" ? ownerWorkspaceView : user?.role ?? "customer";
+  const effectiveWorkspace: "customer" | "owner" | "admin" =
+    user?.role === "customer" ? "customer" : workspaceView;
 
   const handleSelectCustomerTab = (tab: CustomerTab) => {
     setApplyService(null);
+    setWorkspaceView("customer");
     setCustomerTab(tab);
   };
 
   const handleSwitchOwnerWorkspace = (view: "owner" | "customer") => {
-    if (user?.role !== "owner") return;
+    if (user?.role === "customer") return;
     setApplyService(null);
-    setOwnerWorkspaceView(view);
+    setWorkspaceView(view);
   };
 
   const handleSearchChange = (value: string) => {
@@ -90,6 +92,7 @@ export function PortalShell() {
     if (state.currentUser?.role !== "admin") {
       switchRole("admin");
     }
+    setWorkspaceView("admin");
     setAdminResetSignal((n) => n + 1);
   };
 
@@ -109,7 +112,7 @@ export function PortalShell() {
             onSelectCustomerTab={handleSelectCustomerTab}
             ownerSection={ownerSection}
             onSelectOwnerSection={(sec) => setOwnerSection(sec)}
-            ownerWorkspaceView={ownerWorkspaceView}
+            ownerWorkspaceView={effectiveWorkspace}
             onSwitchOwnerWorkspace={handleSwitchOwnerWorkspace}
             searchQuery={searchQuery}
             onSearchChange={handleSearchChange}
@@ -166,7 +169,7 @@ export function PortalShell() {
               />
             )}
 
-            {user.role === "admin" && (
+            {effectiveWorkspace === "admin" && user.role === "admin" && (
               <AdminDashboard
                 onViewReceipt={(txn) => setReceiptTxn(txn)}
                 onOpenProfile={() => setProfileOpen(true)}
