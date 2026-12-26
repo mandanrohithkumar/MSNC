@@ -33,7 +33,6 @@ export function PortalShell() {
   const {
     state,
     hydrated,
-    switchRole,
     isGuest,
     guestPromptAction,
     promptGuestSignIn,
@@ -60,10 +59,10 @@ export function PortalShell() {
   const user = state.currentUser;
 
   useEffect(() => {
-    // Always load Customer Page layout first for Customer, Owner, and Super Admin
+    // Always reset workspace view on load/refresh/account change — never persist activeView="admin"
     setWorkspaceView("customer");
     setApplyService(null);
-  }, [user?.id]);
+  }, [user?.id, user?.role]);
 
   if (!hydrated) {
     return (
@@ -76,7 +75,13 @@ export function PortalShell() {
   }
 
   const effectiveWorkspace: "customer" | "owner" | "admin" =
-    user?.role === "customer" ? "customer" : workspaceView;
+    !user || user.isGuest || user.role === "customer"
+      ? "customer"
+      : user.role === "owner"
+        ? workspaceView === "owner"
+          ? "owner"
+          : "customer"
+        : workspaceView;
 
   const handleSelectCustomerTab = (tab: CustomerTab) => {
     setApplyService(null);
@@ -85,7 +90,7 @@ export function PortalShell() {
   };
 
   const handleSwitchOwnerWorkspace = (view: "owner" | "customer") => {
-    if (user?.role === "customer") return;
+    if (!user || user.isGuest || user.role === "customer") return;
     setApplyService(null);
     setWorkspaceView(view);
   };
@@ -98,10 +103,11 @@ export function PortalShell() {
   };
 
   const handleOpenAdminConsole = () => {
-    setApplyService(null);
-    if (state.currentUser?.role !== "admin") {
-      switchRole("admin");
+    // Strictly require a verified Super Admin session; never auto-escalate via switchRole
+    if (!state.currentUser || state.currentUser.isGuest || state.currentUser.role !== "admin") {
+      return;
     }
+    setApplyService(null);
     setWorkspaceView("admin");
     setAdminResetSignal((n) => n + 1);
   };
@@ -221,7 +227,9 @@ export function PortalShell() {
               </>
             )}
 
-            {effectiveWorkspace === "owner" && (
+            {effectiveWorkspace === "owner" &&
+              !user.isGuest &&
+              (user.role === "owner" || user.role === "admin") && (
               <OwnerDashboard
                 navSection={ownerSection}
                 searchQuery={searchQuery}
@@ -229,7 +237,7 @@ export function PortalShell() {
               />
             )}
 
-            {effectiveWorkspace === "admin" && user.role === "admin" && (
+            {effectiveWorkspace === "admin" && !user.isGuest && user.role === "admin" && (
               <AdminDashboard
                 onViewReceipt={(txn) => setReceiptTxn(txn)}
                 onOpenProfile={() => setProfileOpen(true)}

@@ -58,6 +58,7 @@ export function AuthView() {
   } = usePortal();
 
   const [mode, setMode] = useState<AuthMode>("whatsapp_otp");
+  const [customerMethod, setCustomerMethod] = useState<"phone" | "mail">("mail");
   const [rolePanelOpen, setRolePanelOpen] = useState(false);
   const [selectedRole, setSelectedRole] = useState<UserRole>("customer");
 
@@ -519,13 +520,41 @@ export function AuthView() {
             <p className="mt-1 text-xs font-medium text-[var(--text-muted)] sm:text-sm">
               Official Citizen &amp; Customer Services Sign-In
             </p>
-            <button
-              type="button"
-              onClick={() => setRolePanelOpen((v) => !v)}
-              className="mt-1.5 cursor-pointer text-[11px] font-medium text-sky-600 transition hover:underline dark:text-sky-400"
-            >
-              Tip: Click the MSN logo above to reveal / switch access roles
-            </button>
+
+            {isCustomerRole && (
+              <div
+                role="tablist"
+                aria-label="Customer sign-in method"
+                className="mt-4 grid w-full grid-cols-2 gap-1 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={customerMethod === "mail"}
+                  onClick={() => setCustomerMethod("mail")}
+                  className={`cursor-pointer rounded-xl px-2.5 py-2 text-[11px] font-bold leading-tight transition-all duration-200 sm:text-xs ${
+                    customerMethod === "mail"
+                      ? "bg-gradient-to-r from-orange-500 to-amber-500 text-white shadow-sm"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  Continue with Mail
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={customerMethod === "phone"}
+                  onClick={() => setCustomerMethod("phone")}
+                  className={`cursor-pointer rounded-xl px-2.5 py-2 text-[11px] font-bold leading-tight transition-all duration-200 sm:text-xs ${
+                    customerMethod === "phone"
+                      ? "bg-gradient-to-r from-orange-500 to-amber-500 text-white shadow-sm"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  Continue with Phone Number
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Hidden Role Switcher Panel */}
@@ -609,8 +638,8 @@ export function AuthView() {
             </div>
           )}
 
-          {/* Customer: Clean phone-first smart routing (no tabs, no step pills) */}
-          {isCustomerRole && <AuthWhatsAppPaymentFlow />}
+          {/* Customer: Dual-option sign-in (Phone OTP / Mail & Password) */}
+          {isCustomerRole && <AuthWhatsAppPaymentFlow authMethod={customerMethod} />}
 
           {/* VIEW A: Log In (Owner & Super Admin only) */}
           {effectiveMode === "login" && !forgotMode && !pendingLoginCustomer && (

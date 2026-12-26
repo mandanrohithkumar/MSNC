@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { formatFileSize, formatShortDate } from "@/lib/constants";
 import {
+  ALL_DOCUMENT_TYPES,
   DOCUMENT_CATEGORIES,
   TOTAL_DOCUMENT_COUNT,
 } from "@/lib/documents-catalog";
@@ -47,7 +48,7 @@ export function DocumentLocker({ searchQuery = "" }: { searchQuery?: string }) {
   );
   const [previewEntry, setPreviewEntry] = useState<LockerEntry | null>(null);
 
-  const uploadedCount = Object.keys(state.locker).length;
+  const uploadedCount = ALL_DOCUMENT_TYPES.filter((d) => Boolean(state.locker[d.id])).length;
 
   const handleDownload = async (entry: LockerEntry) => {
     const stored = await getUploadedFile(entry.fileId);
@@ -138,7 +139,7 @@ export function DocumentLocker({ searchQuery = "" }: { searchQuery?: string }) {
                       {saved ? (
                         <span className="service-price-pill inline-flex shrink-0 items-center gap-1 !px-2.5 !py-0.5 !text-xs">
                           <CheckCircle2 className="h-3.5 w-3.5" />
-                          Saved
+                          Uploaded
                         </span>
                       ) : (
                         <span className="locker-empty-pill shrink-0">Empty</span>
@@ -325,8 +326,6 @@ export function DocumentLocker({ searchQuery = "" }: { searchQuery?: string }) {
           const savedCount = cat.documents.filter((d) => Boolean(state.locker[d.id])).length;
           const totalCount = cat.documents.length;
           const iconColor = LOCKER_CATEGORY_ICON_COLORS[cat.id] ?? "text-sky-500";
-          const displayTitle =
-            cat.id === "identity" ? "Identity & Personal Documents" : cat.name;
 
           return (
             <button
@@ -346,7 +345,7 @@ export function DocumentLocker({ searchQuery = "" }: { searchQuery?: string }) {
               {/* Middle: Bold readable title + dynamic count & status line */}
               <div className="min-w-0 flex-1">
                 <h3 className="line-clamp-1 text-[15px] font-bold leading-snug text-[var(--text-primary)] sm:text-base">
-                  {displayTitle}
+                  {cat.name}
                 </h3>
                 {savedCount > 0 ? (
                   <p className="mt-1 text-[13px] font-semibold text-emerald-500">

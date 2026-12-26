@@ -8,6 +8,8 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  Eye,
+  EyeOff,
   Mail,
   RefreshCw,
   ShieldCheck,
@@ -57,11 +59,17 @@ function isPlaceholderEmail(email: string): boolean {
   return !email.trim() || email.trim().toLowerCase().endsWith("@whatsapp.msnportal.local");
 }
 
-export function AuthWhatsAppPaymentFlow() {
+export function AuthWhatsAppPaymentFlow({
+  authMethod = "mail",
+}: {
+  authMethod?: "phone" | "mail";
+}) {
   const {
     completeWhatsAppOtpLogin,
     completeGoogleLogin,
     findCustomerByPhone,
+    findRegisteredAccount,
+    signIn,
     signInAsGuest,
   } = usePortal();
 
@@ -77,6 +85,8 @@ export function AuthWhatsAppPaymentFlow() {
   const [phone, setPhone] = useState("");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [mailPassword, setMailPassword] = useState("");
+  const [showMailPassword, setShowMailPassword] = useState(false);
   const [isExistingUserFlow, setIsExistingUserFlow] = useState(false);
 
   // Phone-to-Email conflict confirmation state
@@ -186,6 +196,14 @@ export function AuthWhatsAppPaymentFlow() {
     return () => window.clearInterval(id);
   }, [step]);
 
+  useEffect(() => {
+    setError("");
+    if (authMethod === "mail") {
+      setEmailConflict(null);
+      setStep("phone");
+    }
+  }, [authMethod]);
+
   const otpRemainingSec = Math.max(0, Math.ceil((otpExpiresAtMs - nowMs) / 1000));
 
   const sendOtp = async (params: {
@@ -277,6 +295,53 @@ export function AuthWhatsAppPaymentFlow() {
     setError("");
     setGoogleBusy(true);
     window.location.href = "/api/auth/google";
+  };
+
+  // Strict Mail ID & Password Sign-In — checks registered accounts strictly
+  const handleMailLoginSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+
+    const phoneDigits = phone.replace(/\D/g, "");
+    const cleanEmail = email.trim().toLowerCase();
+    if (!phoneDigits || !cleanEmail || !mailPassword) {
+      setError("Invalid Mail ID or Password. Please fill in all fields and try again.");
+      return;
+    }
+    if (!/^[6-9]\d{9}$/.test(phoneDigits)) {
+      setError("Please enter a valid 10-digit Phone Number starting with 6–9.");
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setError("Invalid Mail ID or Password. Please try again.");
+      return;
+    }
+
+    const registered = findRegisteredAccount(cleanEmail);
+    if (
+      !registered ||
+      registered.email.trim().toLowerCase() !== cleanEmail ||
+      !registered.password ||
+      registered.password !== mailPassword
+    ) {
+      setError("Invalid Mail ID or Password. Please try again.");
+      return;
+    }
+
+    const storedPhone = (registered.phone || registered.account.phone || "").replace(/\D/g, "").slice(-10);
+    if (storedPhone && storedPhone.length === 10 && storedPhone !== phoneDigits) {
+      setError("Invalid Mail ID, Phone Number, or Password. Please try again.");
+      return;
+    }
+
+    signIn(
+      {
+        ...registered.account,
+        phone: storedPhone || phoneDigits,
+        provider: "credentials",
+      },
+      "Customer Sign In (Mail & Password)"
+    );
   };
 
   // STEP 1: Phone Number Check -> Smart Route (Existing -> OTP directly | New -> Create Account)
@@ -490,9 +555,161 @@ export function AuthWhatsAppPaymentFlow() {
   };
 
   return (
-    <div className="mt-6 space-y-4 animate-fade-up">
-      {/* INITIAL SCREEN: Phone Number Check Only */}
-      {step === "phone" && (
+    <div className="mt-5 space-y-4 animate-fade-up">
+      {/* MAIL & PASSWORD MODE */}
+      {authMethod === "mail" && (
+        <form onSubmit={handleMailLoginSubmit} noValidate className="space-y-4 animate-fade-up">
+          <div>
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <label className="text-xs font-semibold text-[var(--text-secondary)]">
+                Phone Number <span className="text-rose-500">*</span>
+              </label>
+              <span
+                className={`text-[11px] font-semibold ${
+                  phone.length === 10 ? "text-emerald-500" : "text-[var(--text-muted)]"
+                }`}
+              >
+                {phone.length}/10 digits
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="flex h-11 shrink-0 items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3.5 font-mono text-sm font-bold text-[var(--text-secondary)]">
+                +91
+              </span>
+              <div className="relative flex-1">
+                <input
+                  required
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={10}
+                  value={phone}
+                  onChange={(e) => {
+                    setPhone(e.target.value.replace(/\D/g, "").slice(0, 10));
+                    setError("");
+                  }}
+                  placeholder="Enter 10-digit mobile number"
+                  className="portal-input !h-11 !rounded-xl !pr-10 font-mono text-sm"
+                />
+                <Smartphone className="pointer-events-none absolute top-1/2 right-3.5 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-[var(--text-secondary)]">
+              Mail ID <span className="text-rose-500">*</span>
+            </label>
+            <div className="relative">
+              <input
+                required
+                type="email"
+                autoComplete="email"
+                value={email}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  setError("");
+                }}
+                placeholder="you@example.com"
+                className="portal-input !h-11 !rounded-xl !pr-10 text-sm"
+              />
+              <Mail className="pointer-events-none absolute top-1/2 right-3.5 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-[var(--text-secondary)]">
+              Password <span className="text-rose-500">*</span>
+            </label>
+            <div className="relative">
+              <input
+                required
+                type={showMailPassword ? "text" : "password"}
+                autoComplete="current-password"
+                value={mailPassword}
+                onChange={(e) => {
+                  setMailPassword(e.target.value);
+                  setError("");
+                }}
+                placeholder="Enter your password"
+                className="portal-input !h-11 !rounded-xl !pr-10 text-sm"
+              />
+              <button
+                type="button"
+                onClick={() => setShowMailPassword((v) => !v)}
+                aria-label={showMailPassword ? "Hide password" : "Show password"}
+                className="absolute top-1/2 right-2.5 flex h-7 w-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-lg text-[var(--text-muted)] transition hover:text-[var(--text-primary)]"
+              >
+                {showMailPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
+          </div>
+
+          {error && (
+            <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-medium text-rose-500">
+              {error}
+            </p>
+          )}
+
+          <button
+            type="submit"
+            disabled={busy || googleBusy}
+            className="app-submit-pill w-full !rounded-xl disabled:opacity-65"
+          >
+            <span>Continue</span>
+            <ArrowRight className="h-4 w-4" />
+          </button>
+
+          <div className="relative flex items-center py-0.5" aria-hidden="true">
+            <span className="h-px flex-1 bg-[var(--border-subtle)]" />
+            <span className="px-3 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              or
+            </span>
+            <span className="h-px flex-1 bg-[var(--border-subtle)]" />
+          </div>
+
+          <div className="space-y-2.5">
+            <button
+              type="button"
+              disabled={busy || googleBusy}
+              onClick={handleGoogleSignIn}
+              className="inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-strong)] px-4 text-sm font-semibold text-[var(--text-primary)] shadow-xs transition hover:border-[var(--text-muted)]/50 hover:bg-[var(--bg-elevated)] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  fill="#4285F4"
+                  d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
+                />
+                <path
+                  fill="#34A853"
+                  d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"
+                />
+                <path
+                  fill="#FBBC05"
+                  d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"
+                />
+                <path
+                  fill="#EA4335"
+                  d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
+                />
+              </svg>
+              <span>{googleBusy ? "Redirecting to Google..." : "Continue with Google"}</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={busy || googleBusy}
+              onClick={handleGuestLogin}
+              className="inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-transparent px-4 text-sm font-semibold text-[var(--text-primary)] transition hover:border-[var(--text-muted)]/50 hover:bg-[var(--bg-elevated)] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <User className="h-4 w-4 text-[var(--text-secondary)]" />
+              <span>Continue as Guest</span>
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* PHONE NUMBER / OTP MODE: Initial Screen */}
+      {authMethod === "phone" && step === "phone" && (
         <form onSubmit={(e) => void handleContinuePhone(e)} className="space-y-4 animate-fade-up">
           <div>
             <div className="mb-1.5 flex items-center justify-between gap-2">
@@ -600,7 +817,7 @@ export function AuthWhatsAppPaymentFlow() {
       )}
 
       {/* NEW NUMBER: Create Account (Title + Full Name + Email ID + Submit) */}
-      {step === "create_account" && (
+      {authMethod === "phone" && step === "create_account" && (
         <form
           onSubmit={(e) => void handleCreateAccountSubmit(e)}
           className="space-y-4 animate-fade-up"
@@ -686,7 +903,7 @@ export function AuthWhatsAppPaymentFlow() {
       )}
 
       {/* OTP VERIFICATION STEP (Direct for existing number, or after Submit for new number) */}
-      {step === "otp" && (
+      {authMethod === "phone" && step === "otp" && (
         <form onSubmit={(e) => void handleVerifyOtpSubmit(e)} className="space-y-4 animate-fade-up">
           <div className="flex items-center justify-between gap-2">
             <button

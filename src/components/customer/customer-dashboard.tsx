@@ -63,13 +63,13 @@ export function CustomerDashboard({
     [activeServices, searchQuery]
   );
 
-  const isServiceTab = activeTab === "meeseva" || activeTab === "online";
+  const showHeroBanner = activeTab === "history";
   const isFilteringCatalog = searchQuery.trim().length > 0;
 
   return (
-    <div className={isServiceTab ? "space-y-4 animate-fade-up" : "space-y-6 animate-fade-up"}>
-      {/* Citizen Hero (shown only on Document Locker & History tabs — hidden on MeeSeva Services & Online Works) */}
-      {!isServiceTab && (
+    <div className={showHeroBanner ? "space-y-6 animate-fade-up" : "space-y-4 animate-fade-up"}>
+      {/* Citizen Hero (shown only on History tab — hidden on MeeSeva Services, Online Works & Documents) */}
+      {showHeroBanner && (
         <section className="hero-surface rounded-3xl p-5 sm:p-7">
           <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
             <div className="max-w-2xl space-y-2">

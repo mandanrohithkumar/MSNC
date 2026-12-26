@@ -423,20 +423,36 @@ function writeUsersToStorage(
   }
 }
 
+const STALE_SESSION_KEYS = ["activeUser", "userRole", "activeView", "isSuperAdmin"];
+
 function readSessionFromStorage(): UserAccount | null {
   if (typeof window === "undefined") return null;
   const parsePayload = (raw: string | null): UserAccount | null => {
     if (!raw) return null;
     try {
       const parsed = JSON.parse(raw) as Partial<PersistedSessionPayload>;
-      if (!parsed || parsed.isLoggedIn === false || !parsed.user || !parsed.user.id || !parsed.user.role) {
+      if (
+        !parsed ||
+        parsed.isLoggedIn !== true ||
+        !parsed.user ||
+        !parsed.user.id ||
+        !parsed.user.email ||
+        !parsed.user.role ||
+        parsed.user.isGuest ||
+        parsed.user.provider === "guest"
+      ) {
         return null;
       }
-      const rawRole = String(parsed.user.role).trim().toLowerCase();
-      const normalizedRole: UserRole | null =
-        rawRole === "customer" ? "customer" : normalizeStaffRole(rawRole);
-      if (!normalizedRole) return null;
-      return { ...parsed.user, role: normalizedRole };
+      const rawUserRole = String(parsed.user.role).trim().toLowerCase();
+      const rawTopRole = parsed.role ? String(parsed.role).trim().toLowerCase() : rawUserRole;
+      const normalizedUserRole: UserRole | null =
+        rawUserRole === "customer" ? "customer" : normalizeStaffRole(rawUserRole);
+      const normalizedTopRole: UserRole | null =
+        rawTopRole === "customer" ? "customer" : normalizeStaffRole(rawTopRole);
+      if (!normalizedUserRole || !normalizedTopRole || normalizedUserRole !== normalizedTopRole) {
+        return null;
+      }
+      return { ...parsed.user, role: normalizedUserRole };
     } catch {
       return null;
     }
@@ -456,7 +472,7 @@ function readSessionFromStorage(): UserAccount | null {
 }
 
 function writeSessionToStorage(user: UserAccount): void {
-  if (typeof window === "undefined") return;
+  if (typeof window === "undefined" || user.isGuest || user.provider === "guest") return;
   const payload: PersistedSessionPayload = {
     isLoggedIn: true,
     userId: user.id,
@@ -481,15 +497,18 @@ function writeSessionToStorage(user: UserAccount): void {
 
 function clearSessionFromStorage(): void {
   if (typeof window === "undefined") return;
-  try {
-    window.sessionStorage.removeItem(MSN_TAB_SESSION_KEY);
-  } catch {
-    // ignore
-  }
-  try {
-    window.localStorage.removeItem(MSN_SESSION_STORAGE_KEY);
-  } catch {
-    // ignore
+  const keys = [MSN_TAB_SESSION_KEY, MSN_SESSION_STORAGE_KEY, GUEST_SESSION_KEY, ...STALE_SESSION_KEYS];
+  for (const key of keys) {
+    try {
+      window.sessionStorage.removeItem(key);
+    } catch {
+      // ignore
+    }
+    try {
+      window.localStorage.removeItem(key);
+    } catch {
+      // ignore
+    }
   }
 }
 
@@ -556,9 +575,8 @@ function safeWriteAppState(nextState: PortalState): { ok: boolean; error?: strin
   if (nextState.currentUser && !isGuestSession) {
     writeSessionToStorage(nextState.currentUser);
   }
-  const stateToPersist: PortalState = isGuestSession
-    ? { ...nextState, currentUser: null }
-    : nextState;
+  // Never persist currentUser inside APP_STORAGE_KEY so session keys stay the single source of truth
+  const stateToPersist: PortalState = { ...nextState, currentUser: null };
   try {
     window.localStorage.setItem(APP_STORAGE_KEY, JSON.stringify(stateToPersist));
     return { ok: true };
@@ -573,7 +591,7 @@ function safeWriteAppState(nextState: PortalState): { ok: boolean; error?: strin
       return { ok: true };
     } catch {
       try {
-        window.localStorage.setItem(APP_STORAGE_KEY, JSON.stringify(stripInlineDataUrls(nextState)));
+        window.localStorage.setItem(APP_STORAGE_KEY, JSON.stringify(stripInlineDataUrls(stateToPersist)));
         return { ok: true };
       } catch (err) {
         return {
@@ -748,10 +766,10 @@ function readPersistedState(): PortalState | null {
       seed.staffAccounts[0]
     );
 
-    // When msn_users is present, msn_current_session is the authoritative active login state;
-    // when upgrading from legacy state without msn_users, migrate parsed.currentUser once.
-    let restoredUser: UserAccount | null = storedSession ?? (storedUsers ? null : parsed.currentUser ?? null);
-    if (restoredUser?.isGuest) {
+    // STRICT: Only restore a verified active session from msn_tab_session / msn_current_session.
+    // Never fall back to parsed.currentUser in APP_STORAGE_KEY and never default to admin/owner.
+    let restoredUser: UserAccount | null = storedSession;
+    if (restoredUser?.isGuest || restoredUser?.provider === "guest") {
       restoredUser = null;
       clearSessionFromStorage();
     }
@@ -766,7 +784,30 @@ function readPersistedState(): PortalState | null {
           matchCustomerAccount(normalizedRegistered, restoredUser.email) ??
           normalizedRegistered.find((c) => c.account.id === restoredUser?.id);
         if (matched) {
-          restoredUser = { ...matched.account, provider: restoredUser.provider };
+          restoredUser = { ...matched.account, role: "customer", provider: restoredUser.provider };
+        }
+      } else {
+        // Strict staff verification: restored Owner/Super Admin must match an active, non-revoked
+        // staff record with the exact same role, id, and email.
+        const matchedStaff = staffAccounts.find(
+          (s) =>
+            s.role === restoredUser?.role &&
+            s.id === restoredUser.id &&
+            s.email.toLowerCase() === lower &&
+            Boolean(s.password)
+        );
+        if (!matchedStaff) {
+          restoredUser = null;
+          clearSessionFromStorage();
+        } else {
+          restoredUser = {
+            ...restoredUser,
+            id: matchedStaff.id,
+            name: matchedStaff.name,
+            email: matchedStaff.email,
+            phone: matchedStaff.phone || restoredUser.phone,
+            role: matchedStaff.role,
+          };
         }
       }
     } else if (readGuestSessionFlag()) {
@@ -1009,7 +1050,11 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     }
 
     const stillActiveStaff = state.staffAccounts.some(
-      (s) => s.role === u.role && (s.id === u.id || s.email.toLowerCase() === emailLower)
+      (s) =>
+        s.role === u.role &&
+        s.id === u.id &&
+        s.email.toLowerCase() === emailLower &&
+        Boolean(s.password)
     );
     if (isRevoked || !stillActiveStaff) {
       clearSessionFromStorage();
@@ -2275,8 +2320,19 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
 
   const switchRole = useCallback(
     (role: UserRole) => {
-      if (state.currentUser?.isGuest) {
+      const current = state.currentUser;
+      if (!current || current.isGuest) {
         promptGuestSignIn("switch access roles");
+        return;
+      }
+      // Strictly prevent privilege escalation: customers cannot switch to owner/admin,
+      // and owners cannot escalate to Super Admin.
+      if (current.role === "customer" && role !== "customer") {
+        pushToast("Access Denied", "Sign in with Owner or Super Admin credentials to switch roles.", "error");
+        return;
+      }
+      if (current.role === "owner" && role === "admin") {
+        pushToast("Access Denied", "Sign in with Super Admin credentials to access Super Admin.", "error");
         return;
       }
       const now = new Date().toISOString();
@@ -2395,7 +2451,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         "info"
       );
     },
-    [promptGuestSignIn, pushToast, state.currentUser?.isGuest, state.staffAccounts]
+    [promptGuestSignIn, pushToast, state.currentUser, state.staffAccounts]
   );
 
   const signInAsGuest = useCallback(() => {
@@ -2421,6 +2477,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     setGuestPromptAction(null);
 
     if (leavingGuest) {
+      clearSessionFromStorage();
       setState((prev) => ({
         ...prev,
         currentUser: null,
