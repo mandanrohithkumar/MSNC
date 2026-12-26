@@ -186,7 +186,16 @@ interface PortalContextValue {
   completeTask: (applicationId: string, completionNote?: string) => boolean;
   overrideApplicationStatus: (applicationId: string, status: ApplicationStatus) => void;
   updateService: (input: UpdateServiceInput) => void;
-  saveLockerDocument: (docDef: DocumentTypeDef, file: File) => Promise<boolean>;
+  saveLockerDocument: (
+    docDef: DocumentTypeDef,
+    file: File,
+    validationMeta?: {
+      verified?: boolean;
+      detectedDocumentType?: string;
+      validationConfidence?: number;
+      passedChecks?: string[];
+    }
+  ) => Promise<boolean>;
   removeLockerDocument: (docTypeId: string) => Promise<void>;
   clearLocker: () => Promise<void>;
   markInboxRead: () => void;
@@ -3411,7 +3420,16 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
   );
 
   const saveLockerDocument = useCallback(
-    async (docDef: DocumentTypeDef, file: File): Promise<boolean> => {
+    async (
+      docDef: DocumentTypeDef,
+      file: File,
+      validationMeta?: {
+        verified?: boolean;
+        detectedDocumentType?: string;
+        validationConfidence?: number;
+        passedChecks?: string[];
+      }
+    ): Promise<boolean> => {
       if (state.currentUser?.isGuest) {
         promptGuestSignIn("upload documents to your locker");
         return false;
@@ -3423,7 +3441,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       if (!isAllowedUploadFile(file)) {
         pushToast(
           "Unsupported File Type",
-          "Please upload PDF, JPG, PNG, WEBP, DOC, DOCX, CSV, or TXT files.",
+          "Please upload PDF, JPG, JPEG, or PNG files only.",
           "error"
         );
         return false;
@@ -3448,6 +3466,10 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         mimeType: file.type || "application/octet-stream",
         sizeBytes: file.size,
         uploadedAt: new Date().toISOString(),
+        verified: Boolean(validationMeta?.verified),
+        detectedDocumentType: validationMeta?.detectedDocumentType,
+        validationConfidence: validationMeta?.validationConfidence,
+        passedChecks: validationMeta?.passedChecks,
       };
 
       setState((prev) => ({

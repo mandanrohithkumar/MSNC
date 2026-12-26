@@ -297,6 +297,10 @@ export interface LockerEntry {
   mimeType: string;
   sizeBytes: number;
   uploadedAt: string;
+  verified?: boolean;
+  detectedDocumentType?: string;
+  validationConfidence?: number;
+  passedChecks?: string[];
 }
 
 export interface InboxMessage {
