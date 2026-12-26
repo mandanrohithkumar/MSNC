@@ -54,11 +54,16 @@ export function PaymentModal({
 
   if (!application) return null;
 
-  const upiUri = `upi://pay?pa=${encodeURIComponent(merchantVpa)}&pn=${encodeURIComponent(
-    merchantName
+  const payeeName = merchantName || "MSN COMMUNICATIONS";
+  const upiQuery = `pa=${encodeURIComponent(merchantVpa)}&pn=${encodeURIComponent(
+    payeeName
   )}&am=${application.fee.toFixed(2)}&cu=INR&tr=${encodeURIComponent(
     application.id
-  )}&tn=${encodeURIComponent(application.id)}`;
+  )}&tn=${encodeURIComponent(`${application.serviceTitle} - ${application.id}`)}`;
+  const upiUri = `upi://pay?${upiQuery}`;
+  const phonePeUri = `phonepe://pay?${upiQuery}`;
+  const gpayUri = `tez://upi/pay?${upiQuery}`;
+  const paytmUri = `paytmmp://pay?${upiQuery}`;
 
   const handlePay = () => {
     setError("");
@@ -151,13 +156,67 @@ export function PaymentModal({
       <div className="mt-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-4">
         {method === "UPI" && (
           <div className="flex flex-col items-center text-center">
-            <div className="rounded-2xl bg-white p-3 shadow-md">
-              <QRCodeSVG value={upiUri} size={156} level="M" includeMargin={false} />
+            {/* Desktop / Laptop: QR Code Scanner */}
+            <div className="payment-qr-desktop">
+              <div className="rounded-2xl bg-white p-3 shadow-md">
+                <QRCodeSVG value={upiUri} size={156} level="M" includeMargin={false} />
+              </div>
+              <p className="mt-3 text-xs font-semibold text-[var(--text-primary)]">
+                Scan with PhonePe, Google Pay, Paytm, or BHIM
+              </p>
             </div>
-            <p className="mt-3 text-xs font-semibold text-[var(--text-primary)]">
-              Scan with PhonePe, Google Pay, Paytm, or BHIM
-            </p>
-            <p className="mt-1 rounded-lg bg-[var(--bg-surface-strong)] px-3 py-1 font-mono text-xs text-emerald-400">
+
+            {/* Mobile Only (<= 768px): Direct One-Tap UPI App Payment Buttons */}
+            <div className="payment-upi-mobile space-y-3">
+              <p className="text-xs font-semibold text-[var(--text-primary)]">
+                Tap a UPI app to pay {formatINR(application.fee)} directly
+              </p>
+              <div className="grid w-full grid-cols-3 gap-2.5">
+                <a
+                  href={phonePeUri}
+                  className="flex min-h-[72px] flex-col items-center justify-center gap-1.5 rounded-xl border border-[#5f259f]/35 bg-[#5f259f]/10 px-2 py-3 text-center transition hover:bg-[#5f259f]/20 active:scale-[0.97]"
+                >
+                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#5f259f] text-xs font-extrabold text-white shadow-sm">
+                    Pe
+                  </span>
+                  <span className="text-[11px] font-bold text-[var(--text-primary)]">
+                    PhonePe
+                  </span>
+                </a>
+
+                <a
+                  href={gpayUri}
+                  className="flex min-h-[72px] flex-col items-center justify-center gap-1.5 rounded-xl border border-[#4285F4]/35 bg-[#4285F4]/10 px-2 py-3 text-center transition hover:bg-[#4285F4]/20 active:scale-[0.97]"
+                >
+                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-xs font-extrabold text-[#4285F4] shadow-sm ring-1 ring-slate-200">
+                    G
+                  </span>
+                  <span className="text-[11px] font-bold text-[var(--text-primary)]">
+                    Google Pay
+                  </span>
+                </a>
+
+                <a
+                  href={paytmUri}
+                  className="flex min-h-[72px] flex-col items-center justify-center gap-1.5 rounded-xl border border-[#00BAF2]/35 bg-[#00BAF2]/10 px-2 py-3 text-center transition hover:bg-[#00BAF2]/20 active:scale-[0.97]"
+                >
+                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#002970] text-[10px] font-extrabold text-[#00BAF2] shadow-sm">
+                    Pay
+                  </span>
+                  <span className="text-[11px] font-bold text-[var(--text-primary)]">
+                    Paytm
+                  </span>
+                </a>
+              </div>
+              <a
+                href={upiUri}
+                className="inline-flex h-10 w-full items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-strong)] text-xs font-bold text-[var(--text-primary)] transition hover:border-emerald-500/40"
+              >
+                Open Any Other UPI App ({formatINR(application.fee)})
+              </a>
+            </div>
+
+            <p className="mt-2.5 rounded-lg bg-[var(--bg-surface-strong)] px-3 py-1 font-mono text-xs text-emerald-400">
               {merchantVpa}
             </p>
           </div>

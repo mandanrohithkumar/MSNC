@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -134,6 +134,24 @@ export function ServiceApplicationView({
 }: ServiceApplicationViewProps) {
   const { state, submitApplication, pushToast, isGuest, promptGuestSignIn } = usePortal();
   const user = state.currentUser;
+  const panelsScrollRef = useRef<HTMLDivElement | null>(null);
+  const [activeMobilePanel, setActiveMobilePanel] = useState<0 | 1>(0);
+
+  const scrollToMobilePanel = (index: 0 | 1) => {
+    setActiveMobilePanel(index);
+    const el = panelsScrollRef.current;
+    if (!el) return;
+    el.scrollTo({ left: index * el.clientWidth, behavior: "smooth" });
+  };
+
+  const handlePanelsScroll = () => {
+    const el = panelsScrollRef.current;
+    if (!el || el.clientWidth <= 0) return;
+    const nextIdx: 0 | 1 = el.scrollLeft >= el.clientWidth * 0.45 ? 1 : 0;
+    if (nextIdx !== activeMobilePanel) {
+      setActiveMobilePanel(nextIdx);
+    }
+  };
 
   const submitOrPrompt = (input: Parameters<typeof submitApplication>[0]) => {
     if (isGuest) {
@@ -2405,7 +2423,10 @@ export function ServiceApplicationView({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="mx-auto w-full max-w-6xl space-y-6 animate-fade-up">
+    <form
+      onSubmit={handleSubmit}
+      className="service-form-mobile-pad mx-auto w-full max-w-6xl space-y-6 animate-fade-up"
+    >
       {/* Top Header & Back Button */}
       <div className="relative flex flex-col items-start gap-4 sm:items-center">
         <button
@@ -2439,10 +2460,38 @@ export function ServiceApplicationView({
         </div>
       </div>
 
-      {/* Two-Column 50/50 Form Layout */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* LEFT CARD: Required Documents */}
-        <section className="locker-section-card flex flex-col lg:col-span-6">
+      {/* Mobile-Only Swipe Panel Indicator (hidden on desktop >= 769px) */}
+      <div className="mobile-panel-indicator no-print" role="tablist" aria-label="Application panels">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeMobilePanel === 0}
+          data-active={activeMobilePanel === 0 ? "true" : "false"}
+          onClick={() => scrollToMobilePanel(0)}
+          className="mobile-panel-tab"
+        >
+          Documents
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeMobilePanel === 1}
+          data-active={activeMobilePanel === 1 ? "true" : "false"}
+          onClick={() => scrollToMobilePanel(1)}
+          className="mobile-panel-tab"
+        >
+          Application Info
+        </button>
+      </div>
+
+      {/* Two-Column 50/50 Form Layout (desktop) / Horizontal Swipeable Two-Panel Layout (mobile <= 768px) */}
+      <div
+        ref={panelsScrollRef}
+        onScroll={handlePanelsScroll}
+        className="service-panels-container grid grid-cols-1 gap-6 lg:grid-cols-12"
+      >
+        {/* LEFT CARD / PANEL 1: Required Documents */}
+        <section className="service-panel locker-section-card flex flex-col lg:col-span-6">
           <div className="flex items-center justify-between gap-3">
             <h3 className="text-lg font-bold text-[var(--text-primary)]">
               {isPan49a
@@ -3080,8 +3129,8 @@ export function ServiceApplicationView({
           </div>
         </section>
 
-        {/* RIGHT CARD: Applicant Information */}
-        <section className="locker-section-card flex flex-col lg:col-span-6">
+        {/* RIGHT CARD / PANEL 2: Applicant Information */}
+        <section className="service-panel locker-section-card flex flex-col lg:col-span-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-lg font-bold text-[var(--text-primary)]">
               {isPan49a

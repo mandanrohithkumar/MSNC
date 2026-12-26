@@ -1275,3 +1275,126 @@ body:has(.ration-print-host) .msn-starfield-layer {
     font-size: 13px;
   }
 }
+
+/* ─────────────────── Mobile Only (<= 768px): Two-Panel Swipe & Direct UPI ─────────────────── */
+.mobile-panel-indicator {
+  display: none;
+}
+
+.payment-qr-desktop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.payment-upi-mobile {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .mobile-panel-indicator {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    padding: 4px;
+    border-radius: 9999px;
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-elevated);
+    margin-bottom: 10px;
+  }
+
+  .mobile-panel-tab {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 36px;
+    border-radius: 9999px;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text-secondary);
+    transition: all 180ms ease;
+    cursor: pointer;
+  }
+
+  .mobile-panel-tab[data-active="true"] {
+    background: linear-gradient(135deg, #f97316, #f59e0b);
+    color: #ffffff;
+    box-shadow: 0 4px 12px -4px rgba(249, 115, 22, 0.55);
+  }
+
+  .service-panels-container {
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    scroll-snap-type: x mandatory;
+    -webkit-overflow-scrolling: touch;
+    gap: 0 !important;
+    height: calc(100dvh - 130px);
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .service-panels-container::-webkit-scrollbar {
+    display: none;
+  }
+
+  .service-panels-container > .service-panel {
+    flex: 0 0 100% !important;
+    width: 100% !important;
+    min-width: 100% !important;
+    height: 100% !important;
+    max-height: 100% !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    scroll-snap-align: start;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 24px;
+  }
+
+  /* Avoid nested horizontal gesture conflict inside Panel 1 on phones */
+  .service-panel .required-docs-swipe {
+    flex-direction: column !important;
+    overflow-x: visible !important;
+    gap: 1rem !important;
+  }
+
+  .service-panel .required-docs-swipe > .required-doc-card {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    background: transparent !important;
+    border: 0 !important;
+    padding: 0 !important;
+    border-radius: 0 !important;
+  }
+
+  .service-form-mobile-pad {
+    padding-bottom: calc(84px + env(safe-area-inset-bottom));
+  }
+
+  .service-action-row {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    z-index: 50;
+    padding: 12px 14px calc(16px + env(safe-area-inset-bottom)) 14px;
+    background: var(--bg-surface-strong);
+    border-top: 1px solid var(--border-subtle);
+    backdrop-filter: blur(14px) saturate(140%);
+    -webkit-backdrop-filter: blur(14px) saturate(140%);
+    box-shadow: 0 -10px 28px -14px rgba(0, 0, 0, 0.35);
+  }
+
+  .payment-qr-desktop {
+    display: none !important;
+  }
+
+  .payment-upi-mobile {
+    display: flex !important;
+    flex-direction: column;
+    align-items: center;
+    width: 100%;
+  }
+}
