@@ -334,13 +334,13 @@ export function DynamicApplicationModal({
           <h4 className="mb-2.5 text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
             Supporting Documents (Max 5 MB each · Optional in Demo)
           </h4>
-          <div className="space-y-2.5">
+          <div className="required-docs-swipe">
             {service.requiredDocs.map((docLabel) => {
               const attached = uploadedDocs[docLabel];
               return (
                 <div
                   key={docLabel}
-                  className="flex flex-col gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 sm:flex-row sm:items-center sm:justify-between"
+                  className="required-doc-card flex flex-col gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 sm:flex-row sm:items-center sm:justify-between"
                 >
                   <div className="min-w-0">
                     <p className="text-xs font-semibold text-[var(--text-primary)]">{docLabel}</p>
@@ -416,11 +416,11 @@ export function DynamicApplicationModal({
           </p>
         )}
 
-        <div className="flex justify-end gap-2 border-t border-[var(--border-subtle)] pt-4">
-          <button type="button" onClick={onClose} className="portal-btn-secondary">
+        <div className="service-action-row border-t border-[var(--border-subtle)]">
+          <button type="button" onClick={onClose} className="portal-btn-secondary shrink-0">
             Cancel
           </button>
-          <button type="submit" className="portal-btn-primary">
+          <button type="submit" className="portal-btn-primary shrink-0">
             Submit Application (₹{service.price})
           </button>
         </div>

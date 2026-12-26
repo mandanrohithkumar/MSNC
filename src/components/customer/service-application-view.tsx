@@ -2861,15 +2861,15 @@ export function ServiceApplicationView({
             </div>
           )}
 
-          {/* Document Upload Rows */}
-          <div className="mt-5 space-y-4">
+          {/* Document Upload Rows (swipeable carousel on <= 1023px, vertical stack on desktop) */}
+          <div className="required-docs-swipe mt-5">
             {docSlots.map((slot) => {
               const attached = attachedDocs[slot.key];
               const isDrag = dragOverKey === slot.key;
               const isVaultOpen = vaultOpenFor === slot.key;
 
               return (
-                <div key={slot.key} className="space-y-1.5">
+                <div key={slot.key} className="required-doc-card space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-bold text-[var(--text-primary)] sm:text-[13px]">
                       {slot.label}{" "}
@@ -3704,18 +3704,18 @@ export function ServiceApplicationView({
         </p>
       )}
 
-      {/* Bottom Action Bar */}
-      <div className="flex flex-col-reverse gap-3 border-t border-[var(--border-subtle)] pt-5 sm:flex-row sm:items-center sm:justify-between">
+      {/* Bottom Action Bar: Cancel (Left) | Submit Application (Right) */}
+      <div className="service-action-row border-t border-[var(--border-subtle)]">
         <button
           type="button"
           onClick={onBack}
-          className="back-pill-btn justify-center"
+          className="back-pill-btn shrink-0 justify-center"
         >
           <ArrowLeft className="h-4 w-4" />
           Cancel
         </button>
 
-        <button type="submit" className="app-submit-pill w-full sm:w-auto">
+        <button type="submit" className="app-submit-pill shrink-0">
           Submit Application
           <ArrowRight className="h-4 w-4" />
         </button>

@@ -160,8 +160,8 @@ export function PortalShell() {
           />
 
           <main
-            className={`mx-auto w-full max-w-[1280px] flex-1 px-5 sm:px-8 ${
-              isServiceGridTab ? "pt-6 pb-10 sm:pt-8" : "py-6 sm:py-8"
+            className={`portal-main-container portal-main-offset mx-auto w-full max-w-[1280px] flex-1 px-5 sm:px-8 ${
+              isServiceGridTab ? "pb-10" : ""
             }`}
           >
             {isGuest && (

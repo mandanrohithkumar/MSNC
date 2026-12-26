@@ -225,7 +225,7 @@ body {
   -webkit-font-smoothing: antialiased;
   -webkit-text-size-adjust: 100%;
   -webkit-tap-highlight-color: rgba(14, 165, 233, 0.14);
-  overflow-x: clip;
+  overflow-x: hidden;
 }
 
 /* Exact Total Black (#000000) / Total White (#FFFFFF) page canvas — zero grey/slate gaps */
@@ -246,7 +246,7 @@ html[data-theme="light"] body {
   position: fixed;
   inset: 0;
   width: 100vw;
-  height: 100vh;
+  height: 100dvh;
   display: block;
   pointer-events: none;
   z-index: 0;
@@ -1162,5 +1162,116 @@ body:has(.ration-print-host) .msn-starfield-layer {
     color: #0f172a !important;
     box-shadow: none !important;
     border: 1px solid #cbd5e1 !important;
+  }
+}
+
+/* ─────────────────── Device-Adaptive Fixed Header & Responsive Layout ─────────────────── */
+.fixed-top-navbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  width: 100%;
+  z-index: 1000;
+  padding-top: max(0.75rem, env(safe-area-inset-top));
+  padding-left: max(0.75rem, env(safe-area-inset-left));
+  padding-right: max(0.75rem, env(safe-area-inset-right));
+}
+
+.portal-main-offset {
+  padding-top: calc(78px + env(safe-area-inset-top));
+  padding-bottom: calc(28px + env(safe-area-inset-bottom));
+}
+
+/* Desktop / Laptop (>= 1024px): preserve existing vertical stack */
+.required-docs-swipe {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+/* Fixed Bottom Action Bar: Cancel (Left) | Submit Application (Right) */
+.service-action-row {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding-top: 16px;
+  padding-bottom: calc(16px + env(safe-area-inset-bottom));
+}
+
+.service-action-row > button {
+  white-space: nowrap;
+  min-height: 44px;
+}
+
+/* Tablet & Phone (<= 1023px): horizontal swipeable Required Documents + iOS zoom prevention */
+@media (max-width: 1023px) {
+  .required-docs-swipe {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    -webkit-overflow-scrolling: touch;
+    gap: 12px;
+    padding-bottom: 4px;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .required-docs-swipe::-webkit-scrollbar {
+    display: none;
+  }
+
+  .required-docs-swipe > .required-doc-card {
+    flex: 0 0 82%;
+    min-width: 240px;
+    scroll-snap-align: start;
+    border: 1px solid var(--border-subtle);
+    border-radius: 1rem;
+    background: var(--bg-elevated);
+    padding: 0.875rem;
+  }
+
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
+/* Tablet (768px – 1023px): 20px side padding */
+@media (min-width: 768px) and (max-width: 1023px) {
+  .portal-main-container {
+    padding-left: 20px !important;
+    padding-right: 20px !important;
+  }
+}
+
+/* Phone (<= 767px, iPhone & Android): 14px side padding & 44px touch targets */
+@media (max-width: 767px) {
+  .portal-main-container {
+    padding-left: 14px !important;
+    padding-right: 14px !important;
+  }
+
+  .portal-main-offset {
+    padding-top: calc(74px + env(safe-area-inset-top));
+  }
+
+  .portal-input,
+  .portal-btn-primary,
+  .portal-btn-secondary,
+  .app-submit-pill,
+  .back-pill-btn {
+    min-height: 44px;
+  }
+
+  .service-action-row > button {
+    padding-left: 14px;
+    padding-right: 14px;
+    font-size: 13px;
   }
 }

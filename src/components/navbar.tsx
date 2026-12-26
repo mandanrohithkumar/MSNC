@@ -322,7 +322,7 @@ export function Navbar({
   };
 
   return (
-    <header className="sticky top-0 z-50 pt-safe-nav px-safe sm:px-6 no-print">
+    <header className="fixed-top-navbar sm:px-6 no-print">
       <div
         ref={pillBarRef}
         data-hovered={barHovered ? "true" : "false"}
