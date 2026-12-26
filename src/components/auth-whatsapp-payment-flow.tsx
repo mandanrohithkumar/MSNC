@@ -23,6 +23,7 @@ type FlowStep = "phone" | "create_account" | "otp";
 interface PublicConfig {
   metaAppId: string;
   whatsappConfigured: boolean;
+  googleConfigured?: boolean;
   smsConfigured?: boolean;
   deliveryMode: "whatsapp" | "sms" | "sandbox" | "unconfigured";
   otpExpirySeconds: number;
@@ -57,7 +58,12 @@ function isPlaceholderEmail(email: string): boolean {
 }
 
 export function AuthWhatsAppPaymentFlow() {
-  const { completeWhatsAppOtpLogin, findCustomerByPhone, signInAsGuest } = usePortal();
+  const {
+    completeWhatsAppOtpLogin,
+    completeGoogleLogin,
+    findCustomerByPhone,
+    signInAsGuest,
+  } = usePortal();
 
   const [config, setConfig] = useState<PublicConfig>({
     metaAppId: META_APP_ID,
@@ -90,6 +96,7 @@ export function AuthWhatsAppPaymentFlow() {
   const [copiedSandbox, setCopiedSandbox] = useState(false);
 
   const [busy, setBusy] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -106,6 +113,68 @@ export function AuthWhatsAppPaymentFlow() {
       active = false;
     };
   }, []);
+
+  // Complete Google OAuth redirect callback or display friendly error
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const googleAuth = params.get("google_auth");
+    const authError = params.get("auth_error");
+    if (!googleAuth && !authError) return;
+
+    const cleanUrl = () => {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("google_auth");
+      url.searchParams.delete("auth_error");
+      window.history.replaceState({}, "", url.pathname + (url.search ? url.search : ""));
+    };
+
+    if (authError) {
+      const messages: Record<string, string> = {
+        google_not_configured:
+          "Google Sign-In is not configured yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in .env.local / Vercel.",
+        google_denied: "Google Sign-In was canceled.",
+        google_invalid_state: "Google Sign-In session expired. Please try again.",
+        google_missing_code: "Google Sign-In did not return a valid authorization code.",
+        google_token_failed: "Unable to complete Google Sign-In token exchange. Please check your Google OAuth redirect URI.",
+        google_verify_failed: "Unable to verify your Google account email. Please try again.",
+        google_failed: "Google Sign-In failed. Please try again.",
+      };
+      setError(messages[authError] ?? "Google Sign-In failed. Please try again.");
+      cleanUrl();
+      return;
+    }
+
+    if (googleAuth === "1") {
+      setGoogleBusy(true);
+      setError("");
+      fetch("/api/auth/google/session", { cache: "no-store" })
+        .then(async (res) => {
+          const data = (await res.json().catch(() => ({}))) as {
+            ok?: boolean;
+            user?: {
+              sub: string;
+              name: string;
+              email: string;
+              picture?: string;
+              verifiedAt: string;
+            };
+          };
+          if (!res.ok || !data.ok || !data.user) {
+            setError("Google Sign-In session could not be verified. Please try again.");
+            return;
+          }
+          completeGoogleLogin(data.user);
+        })
+        .catch(() => {
+          setError("Network error completing Google Sign-In.");
+        })
+        .finally(() => {
+          setGoogleBusy(false);
+          cleanUrl();
+        });
+    }
+  }, [completeGoogleLogin]);
 
   useEffect(() => {
     if (step !== "otp") return;
@@ -201,6 +270,13 @@ export function AuthWhatsAppPaymentFlow() {
   const handleGuestLogin = () => {
     setError("");
     signInAsGuest();
+  };
+
+  // Google OAuth 2.0 Sign-In — redirects to /api/auth/google
+  const handleGoogleSignIn = () => {
+    setError("");
+    setGoogleBusy(true);
+    window.location.href = "/api/auth/google";
   };
 
   // STEP 1: Phone Number Check -> Smart Route (Existing -> OTP directly | New -> Create Account)
@@ -478,15 +554,48 @@ export function AuthWhatsAppPaymentFlow() {
             <span className="h-px flex-1 bg-[var(--border-subtle)]" />
           </div>
 
-          <button
-            type="button"
-            disabled={busy}
-            onClick={handleGuestLogin}
-            className="inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-transparent px-4 text-sm font-semibold text-[var(--text-primary)] transition hover:border-[var(--text-muted)]/50 hover:bg-[var(--bg-elevated)] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            <User className="h-4 w-4 text-[var(--text-secondary)]" />
-            <span>Continue as Guest</span>
-          </button>
+          <div className="space-y-2.5">
+            <button
+              type="button"
+              disabled={busy || googleBusy}
+              onClick={handleGoogleSignIn}
+              className="inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-strong)] px-4 text-sm font-semibold text-[var(--text-primary)] shadow-xs transition hover:border-[var(--text-muted)]/50 hover:bg-[var(--bg-elevated)] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <svg
+                className="h-4 w-4 shrink-0"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+              >
+                <path
+                  fill="#4285F4"
+                  d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
+                />
+                <path
+                  fill="#34A853"
+                  d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"
+                />
+                <path
+                  fill="#FBBC05"
+                  d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"
+                />
+                <path
+                  fill="#EA4335"
+                  d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
+                />
+              </svg>
+              <span>{googleBusy ? "Redirecting to Google..." : "Continue with Google"}</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={busy || googleBusy}
+              onClick={handleGuestLogin}
+              className="inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-transparent px-4 text-sm font-semibold text-[var(--text-primary)] transition hover:border-[var(--text-muted)]/50 hover:bg-[var(--bg-elevated)] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <User className="h-4 w-4 text-[var(--text-secondary)]" />
+              <span>Continue as Guest</span>
+            </button>
+          </div>
         </form>
       )}
 

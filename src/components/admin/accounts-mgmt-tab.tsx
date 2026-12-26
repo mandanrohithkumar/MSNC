@@ -1020,13 +1020,20 @@ function CustomerRow({
       <td className="px-2.5 py-3 align-top">
         <p className="break-all text-[11px] text-[var(--text-secondary)]">{cust.email}</p>
         <p className="mt-0.5 font-mono text-[11px] font-bold text-[var(--text-primary)]">
-          +91 {cust.phone.replace(/\D/g, "").slice(-10)}
+          {cust.phone.replace(/\D/g, "").slice(-10)
+            ? `+91 ${cust.phone.replace(/\D/g, "").slice(-10)}`
+            : "—"}
         </p>
         <div className="mt-1 flex flex-wrap gap-1">
           {cust.phoneVerified && (
             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-bold text-emerald-600 dark:text-emerald-300">
               <MessageCircle className="h-2.5 w-2.5" />
               WA Verified
+            </span>
+          )}
+          {cust.account.provider === "google" && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/15 px-1.5 py-0.5 text-[9px] font-bold text-sky-600 dark:text-sky-300">
+              Google
             </span>
           )}
           {hasLiveOtp && liveOtpCode && (

@@ -124,6 +124,13 @@ interface PortalContextValue {
       paidAt: string;
     };
   }) => void;
+  completeGoogleLogin: (input: {
+    sub: string;
+    name: string;
+    email: string;
+    picture?: string;
+    verifiedAt: string;
+  }) => void;
   findCustomerByPhone: (phone: string) => RegisteredCustomerCredential | null;
   syncServerCustomerLogins: (records: ServerCustomerLoginRecord[]) => void;
   registerCustomer: (input: {
@@ -1393,6 +1400,110 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     [postCrossTabSync, pushToast]
   );
 
+  const completeGoogleLogin = useCallback(
+    (input: {
+      sub: string;
+      name: string;
+      email: string;
+      picture?: string;
+      verifiedAt: string;
+    }) => {
+      writeGuestSessionFlag(false);
+      setGuestPromptAction(null);
+      const now = new Date().toISOString();
+      const emailLower = input.email.trim().toLowerCase();
+      const displayName = input.name.trim() || emailLower.split("@")[0] || "Google User";
+      const words = displayName.split(/\s+/).filter(Boolean);
+      const initials =
+        words.length >= 2
+          ? `${words[0][0]}${words[1][0]}`.toUpperCase()
+          : displayName.slice(0, 2).toUpperCase() || "GU";
+      const fallbackId = `USR-G-${input.sub.replace(/[^a-zA-Z0-9]/g, "").slice(-10) || Date.now()}`;
+
+      const freshAccount: UserAccount = {
+        id: fallbackId,
+        name: displayName,
+        email: emailLower,
+        phone: "",
+        address: "Telangana, India",
+        role: "customer",
+        avatarInitials: initials,
+        provider: "google",
+        createdAt: input.verifiedAt || now,
+      };
+
+      writeSessionToStorage(freshAccount);
+
+      setState((prev) => {
+        const existingIdx = prev.registeredAccounts.findIndex(
+          (acc) => acc.email.trim().toLowerCase() === emailLower
+        );
+        const existing = existingIdx >= 0 ? prev.registeredAccounts[existingIdx] : null;
+        const resolvedAccount: UserAccount = existing
+          ? {
+              ...existing.account,
+              name: existing.account.name || displayName,
+              email: emailLower,
+              provider: "google",
+            }
+          : freshAccount;
+
+        if (existing) {
+          writeSessionToStorage(resolvedAccount);
+        }
+
+        const mergedEntry: RegisteredCustomerCredential = {
+          ...(existing ?? {
+            email: emailLower,
+            phone: "",
+            gender: "Male",
+            password: "",
+            account: resolvedAccount,
+          }),
+          email: emailLower,
+          username:
+            existing?.username || makeUsernameFromEmail(emailLower, resolvedAccount.name),
+          isOnline: true,
+          lastLoginAt: now,
+          totalLogins: (existing?.totalLogins ?? 0) + 1,
+          totalLogouts: existing?.totalLogouts ?? 0,
+          account: resolvedAccount,
+        };
+
+        const nextRegistered =
+          existingIdx >= 0
+            ? prev.registeredAccounts.map((acc, i) => (i === existingIdx ? mergedEntry : acc))
+            : [mergedEntry, ...prev.registeredAccounts];
+
+        const nextState: PortalState = {
+          ...prev,
+          currentUser: resolvedAccount,
+          registeredAccounts: nextRegistered,
+          registeredCustomersCount: nextRegistered.length,
+          revokedUserIds: prev.revokedUserIds.filter(
+            (id) => id !== resolvedAccount.id && id !== emailLower
+          ),
+          auditLogs: appendLog(
+            prev.auditLogs,
+            makeLog(
+              resolvedAccount,
+              "Google Sign-In Verified",
+              emailLower,
+              `Signed in with Google OAuth (${emailLower})`,
+              "success"
+            )
+          ),
+        };
+        safeWriteAppState(nextState);
+        postCrossTabSync("CUSTOMER_GOOGLE_LOGIN", resolvedAccount.id);
+        return nextState;
+      });
+
+      pushToast("Signed In with Google", `Welcome, ${displayName}`, "success");
+    },
+    [postCrossTabSync, pushToast]
+  );
+
   const syncServerCustomerLogins = useCallback((records: ServerCustomerLoginRecord[]) => {
     if (!Array.isArray(records) || records.length === 0) return;
 
@@ -2321,6 +2432,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     clearSessionFromStorage();
     if (typeof window !== "undefined") {
       void fetch("/api/auth/whatsapp/session", { method: "DELETE" }).catch(() => {});
+      void fetch("/api/auth/google/session", { method: "DELETE" }).catch(() => {});
     }
 
     setState((prev) => {
@@ -3560,6 +3672,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       setLanguage,
       signIn,
       completeWhatsAppOtpLogin,
+      completeGoogleLogin,
       findCustomerByPhone,
       syncServerCustomerLogins,
       registerCustomer,
@@ -3617,6 +3730,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       setLanguage,
       signIn,
       completeWhatsAppOtpLogin,
+      completeGoogleLogin,
       findCustomerByPhone,
       syncServerCustomerLogins,
       registerCustomer,
