@@ -82,7 +82,8 @@ export interface UserAccount {
   address: string;
   role: UserRole;
   avatarInitials: string;
-  provider: "credentials" | "otp" | "whatsapp_otp" | "google" | "demo" | "biometric";
+  provider: "credentials" | "otp" | "whatsapp_otp" | "google" | "demo" | "biometric" | "guest";
+  isGuest?: boolean;
   createdAt: string;
 }
 

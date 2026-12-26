@@ -30,7 +30,7 @@ export function DynamicApplicationModal({
   onPayNow,
   onViewHistory,
 }: DynamicApplicationModalProps) {
-  const { state, submitApplication, pushToast } = usePortal();
+  const { state, submitApplication, pushToast, isGuest, promptGuestSignIn } = usePortal();
   const user = state.currentUser;
 
   const [customerName, setCustomerName] = useState("");
@@ -118,6 +118,10 @@ export function DynamicApplicationModal({
         setError(`Please complete the required field: "${f.label}".`);
         return;
       }
+    }
+    if (isGuest) {
+      promptGuestSignIn("submit an application");
+      return;
     }
     const record = submitApplication({
       service,

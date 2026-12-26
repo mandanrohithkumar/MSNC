@@ -9,6 +9,7 @@ export async function GET() {
   const config = getWhatsAppServerConfig();
   const smsConfig = getSmsServerConfig();
   return NextResponse.json({
+    appEnv: config.appEnv,
     metaAppId: config.metaAppId,
     graphApiVersion: config.graphApiVersion,
     whatsappConfigured: config.whatsappConfigured,

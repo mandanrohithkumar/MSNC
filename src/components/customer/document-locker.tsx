@@ -32,8 +32,16 @@ const LOCKER_CATEGORY_ICON_COLORS: Record<string, string> = {
 };
 
 export function DocumentLocker({ searchQuery = "" }: { searchQuery?: string }) {
-  const { state, t, saveLockerDocument, removeLockerDocument, clearLocker, pushToast } =
-    usePortal();
+  const {
+    state,
+    t,
+    saveLockerDocument,
+    removeLockerDocument,
+    clearLocker,
+    pushToast,
+    isGuest,
+    promptGuestSignIn,
+  } = usePortal();
   const [selectedCategory, setSelectedCategory] = useState<DocumentCategoryDef | null>(
     null
   );
@@ -169,7 +177,15 @@ export function DocumentLocker({ searchQuery = "" }: { searchQuery?: string }) {
                             <Download className="h-3 w-3" />
                             Download
                           </button>
-                          <label className="portal-btn-secondary cursor-pointer !rounded-full !px-2.5 !py-1 !text-[11px]">
+                          <label
+                            onClick={(e) => {
+                              if (isGuest) {
+                                e.preventDefault();
+                                promptGuestSignIn("replace locker documents");
+                              }
+                            }}
+                            className="portal-btn-secondary cursor-pointer !rounded-full !px-2.5 !py-1 !text-[11px]"
+                          >
                             <Upload className="h-3 w-3" />
                             Replace
                             <input
@@ -199,7 +215,15 @@ export function DocumentLocker({ searchQuery = "" }: { searchQuery?: string }) {
                         <span className="min-w-0 truncate text-[11px] text-[var(--text-muted)]">
                           {doc.acceptedHint}
                         </span>
-                        <label className="locker-upload-pill shrink-0">
+                        <label
+                          onClick={(e) => {
+                            if (isGuest) {
+                              e.preventDefault();
+                              promptGuestSignIn("upload documents to your locker");
+                            }
+                          }}
+                          className="locker-upload-pill shrink-0"
+                        >
                           <Upload className="h-3.5 w-3.5" />
                           Upload
                           <input
@@ -270,6 +294,10 @@ export function DocumentLocker({ searchQuery = "" }: { searchQuery?: string }) {
             type="button"
             disabled={uploadedCount === 0}
             onClick={() => {
+              if (isGuest) {
+                promptGuestSignIn("clear your document locker");
+                return;
+              }
               if (
                 window.confirm(
                   "Remove ALL uploaded documents from your Citizen Document Locker?"

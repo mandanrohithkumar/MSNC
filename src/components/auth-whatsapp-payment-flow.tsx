@@ -57,7 +57,7 @@ function isPlaceholderEmail(email: string): boolean {
 }
 
 export function AuthWhatsAppPaymentFlow() {
-  const { completeWhatsAppOtpLogin, findCustomerByPhone } = usePortal();
+  const { completeWhatsAppOtpLogin, findCustomerByPhone, signInAsGuest } = usePortal();
 
   const [config, setConfig] = useState<PublicConfig>({
     metaAppId: META_APP_ID,
@@ -195,6 +195,12 @@ export function AuthWhatsAppPaymentFlow() {
     } finally {
       setBusy(false);
     }
+  };
+
+  // Guest Mode — bypasses phone/OTP verification and opens the catalog without WhatsApp API calls
+  const handleGuestLogin = () => {
+    setError("");
+    signInAsGuest();
   };
 
   // STEP 1: Phone Number Check -> Smart Route (Existing -> OTP directly | New -> Create Account)
@@ -462,6 +468,24 @@ export function AuthWhatsAppPaymentFlow() {
           >
             <span>{busy ? "Checking & Sending OTP..." : "Continue"}</span>
             <ArrowRight className="h-4 w-4" />
+          </button>
+
+          <div className="relative flex items-center py-0.5" aria-hidden="true">
+            <span className="h-px flex-1 bg-[var(--border-subtle)]" />
+            <span className="px-3 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              or
+            </span>
+            <span className="h-px flex-1 bg-[var(--border-subtle)]" />
+          </div>
+
+          <button
+            type="button"
+            disabled={busy}
+            onClick={handleGuestLogin}
+            className="inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-transparent px-4 text-sm font-semibold text-[var(--text-primary)] transition hover:border-[var(--text-muted)]/50 hover:bg-[var(--bg-elevated)] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <User className="h-4 w-4 text-[var(--text-secondary)]" />
+            <span>Continue as Guest</span>
           </button>
         </form>
       )}

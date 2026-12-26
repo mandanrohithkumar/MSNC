@@ -42,7 +42,12 @@ export async function POST(request: Request) {
         changes?: Array<{
           field?: string;
           value?: {
-            statuses?: Array<{ id?: string; status?: string; recipient_id?: string }>;
+            statuses?: Array<{
+              id?: string;
+              status?: string;
+              recipient_id?: string;
+              errors?: Array<{ code?: number; title?: string; message?: string; error_data?: { details?: string } }>;
+            }>;
             messages?: Array<{ id?: string; from?: string; type?: string }>;
           };
         }>;
@@ -54,9 +59,22 @@ export async function POST(request: Request) {
         for (const change of entry.changes ?? []) {
           const statuses = change.value?.statuses ?? [];
           for (const s of statuses) {
-            console.info(
-              `[WhatsApp Webhook] status=${s.status ?? "unknown"} id=${s.id ?? ""} to=${s.recipient_id ?? ""}`
-            );
+            const errDetails = s.errors?.length
+              ? ` errors=${JSON.stringify(
+                  s.errors.map((e) => ({
+                    code: e.code,
+                    title: e.title,
+                    message: e.message,
+                    details: e.error_data?.details,
+                  }))
+                )}`
+              : "";
+            const line = `[WhatsApp Webhook] status=${s.status ?? "unknown"} id=${s.id ?? ""} to=${s.recipient_id ?? ""}${errDetails}`;
+            if (s.status === "failed" || s.errors?.length) {
+              console.error(line);
+            } else {
+              console.info(line);
+            }
           }
           const messages = change.value?.messages ?? [];
           for (const m of messages) {

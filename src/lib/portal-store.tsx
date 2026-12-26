@@ -159,6 +159,11 @@ interface PortalContextValue {
   removeStaffAccount: (staffId: string) => boolean;
   refreshDirectory: () => void;
   switchRole: (role: UserRole) => void;
+  signInAsGuest: () => void;
+  isGuest: boolean;
+  guestPromptAction: string | null;
+  promptGuestSignIn: (actionLabel: string) => void;
+  dismissGuestPrompt: () => void;
   signOut: () => void;
   resetDemoData: () => Promise<void>;
   submitApplication: (input: SubmitApplicationInput) => ApplicationRecord;
@@ -498,21 +503,64 @@ function stripInlineDataUrls(nextState: PortalState): PortalState {
   };
 }
 
+const GUEST_SESSION_KEY = "msn_guest_session";
+
+function createGuestUserAccount(): UserAccount {
+  return {
+    id: "GUEST-SESSION",
+    name: "Guest User",
+    email: "guest@msncommunications.com",
+    phone: "",
+    address: "Browsing in Guest Mode",
+    role: "customer",
+    avatarInitials: "GU",
+    provider: "guest",
+    isGuest: true,
+    createdAt: new Date().toISOString(),
+  };
+}
+
+function readGuestSessionFlag(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.sessionStorage.getItem(GUEST_SESSION_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeGuestSessionFlag(active: boolean) {
+  if (typeof window === "undefined") return;
+  try {
+    if (active) {
+      window.sessionStorage.setItem(GUEST_SESSION_KEY, "1");
+    } else {
+      window.sessionStorage.removeItem(GUEST_SESSION_KEY);
+    }
+  } catch {
+    // ignore storage quota / privacy errors
+  }
+}
+
 function safeWriteAppState(nextState: PortalState): { ok: boolean; error?: string } {
   if (typeof window === "undefined") return { ok: true };
   writeUsersToStorage(nextState.registeredAccounts, nextState.staffAccounts, nextState.revokedUserIds);
-  if (nextState.currentUser) {
+  const isGuestSession = Boolean(nextState.currentUser?.isGuest);
+  if (nextState.currentUser && !isGuestSession) {
     writeSessionToStorage(nextState.currentUser);
   }
+  const stateToPersist: PortalState = isGuestSession
+    ? { ...nextState, currentUser: null }
+    : nextState;
   try {
-    window.localStorage.setItem(APP_STORAGE_KEY, JSON.stringify(nextState));
+    window.localStorage.setItem(APP_STORAGE_KEY, JSON.stringify(stateToPersist));
     return { ok: true };
   } catch {
     // Retry with trimmed logs first, then strip inline base64 dataUrls (full binary remains in IndexedDB)
     try {
       const compactState: PortalState = {
-        ...nextState,
-        auditLogs: nextState.auditLogs.slice(0, 20),
+        ...stateToPersist,
+        auditLogs: stateToPersist.auditLogs.slice(0, 20),
       };
       window.localStorage.setItem(APP_STORAGE_KEY, JSON.stringify(compactState));
       return { ok: true };
@@ -696,7 +744,12 @@ function readPersistedState(): PortalState | null {
     // When msn_users is present, msn_current_session is the authoritative active login state;
     // when upgrading from legacy state without msn_users, migrate parsed.currentUser once.
     let restoredUser: UserAccount | null = storedSession ?? (storedUsers ? null : parsed.currentUser ?? null);
+    if (restoredUser?.isGuest) {
+      restoredUser = null;
+      clearSessionFromStorage();
+    }
     if (restoredUser) {
+      writeGuestSessionFlag(false);
       const lower = restoredUser.email.toLowerCase();
       if (revokedSet.has(restoredUser.id) || revokedSet.has(lower)) {
         restoredUser = null;
@@ -709,6 +762,8 @@ function readPersistedState(): PortalState | null {
           restoredUser = { ...matched.account, provider: restoredUser.provider };
         }
       }
+    } else if (readGuestSessionFlag()) {
+      restoredUser = createGuestUserAccount();
     }
 
     return {
@@ -768,7 +823,16 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<PortalState>(() => createInitialSeedState());
   const [hydrated, setHydrated] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [guestPromptAction, setGuestPromptAction] = useState<string | null>(null);
   const toastTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+
+  const promptGuestSignIn = useCallback((actionLabel: string) => {
+    setGuestPromptAction(actionLabel);
+  }, []);
+
+  const dismissGuestPrompt = useCallback(() => {
+    setGuestPromptAction(null);
+  }, []);
   const hydrationDoneRef = useRef(false);
   const syncChannelRef = useRef<BroadcastChannel | null>(null);
 
@@ -814,12 +878,15 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         setState(persisted);
         // Sync msn_users / msn_current_session cleanly if migrated from APP_STORAGE_KEY
         writeUsersToStorage(persisted.registeredAccounts, persisted.staffAccounts, persisted.revokedUserIds);
-        if (persisted.currentUser) {
+        if (persisted.currentUser && !persisted.currentUser.isGuest) {
           writeSessionToStorage(persisted.currentUser);
         }
       } else {
         const initial = createInitialSeedState();
         writeUsersToStorage(initial.registeredAccounts, initial.staffAccounts, initial.revokedUserIds);
+        if (readGuestSessionFlag()) {
+          setState({ ...initial, currentUser: createGuestUserAccount() });
+        }
       }
     } catch (err) {
       console.error("[PortalProvider] Hydration recovered with default state:", err);
@@ -891,6 +958,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
   // Enforce live session revocation ONLY when explicitly revoked or removed from persistent store
   useEffect(() => {
     if (!hydrated || !hydrationDoneRef.current || !state.currentUser) return;
+    if (state.currentUser.isGuest) return;
     const u = state.currentUser;
     const emailLower = u.email.toLowerCase();
     const isRevoked =
@@ -978,6 +1046,8 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
 
   const signIn = useCallback(
     (user: UserAccount, viaLabel = "Sign In") => {
+      writeGuestSessionFlag(false);
+      setGuestPromptAction(null);
       const now = new Date().toISOString();
       const emailLower = user.email.toLowerCase();
       const digits = user.phone.replace(/\D/g, "");
@@ -1132,6 +1202,8 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         paidAt: string;
       };
     }) => {
+      writeGuestSessionFlag(false);
+      setGuestPromptAction(null);
       const rec = input.customerLogin;
       const txnInfo = input.transaction;
       const now = new Date().toISOString();
@@ -2092,6 +2164,10 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
 
   const switchRole = useCallback(
     (role: UserRole) => {
+      if (state.currentUser?.isGuest) {
+        promptGuestSignIn("switch access roles");
+        return;
+      }
       const now = new Date().toISOString();
       if (role === "owner") {
         const activeOwner = state.staffAccounts.find((s) => s.role === "owner");
@@ -2208,10 +2284,39 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         "info"
       );
     },
-    [pushToast, state.staffAccounts]
+    [promptGuestSignIn, pushToast, state.currentUser?.isGuest, state.staffAccounts]
   );
 
+  const signInAsGuest = useCallback(() => {
+    // Explicit guest session: sessionStorage flag + in-memory state only.
+    // Never writes to registeredAccounts, msn_users, localStorage session, or audit logs.
+    writeGuestSessionFlag(true);
+    setGuestPromptAction(null);
+    const guestUser = createGuestUserAccount();
+    setState((prev) => ({
+      ...prev,
+      currentUser: guestUser,
+    }));
+    pushToast(
+      "Guest Mode Enabled",
+      "Browse services freely. Sign in anytime to submit applications or manage records.",
+      "info"
+    );
+  }, [pushToast]);
+
   const signOut = useCallback(() => {
+    const leavingGuest = Boolean(state.currentUser?.isGuest);
+    writeGuestSessionFlag(false);
+    setGuestPromptAction(null);
+
+    if (leavingGuest) {
+      setState((prev) => ({
+        ...prev,
+        currentUser: null,
+      }));
+      return;
+    }
+
     // Only clear active session — NEVER delete registered users from persistent storage
     clearSessionFromStorage();
     if (typeof window !== "undefined") {
@@ -2270,7 +2375,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       return nextState;
     });
     pushToast("Signed Out", "Your session has been closed securely.", "info");
-  }, [pushToast]);
+  }, [pushToast, state.currentUser?.isGuest]);
 
   const resetDemoData = useCallback(async () => {
     await clearAllUploadedFiles();
@@ -2369,6 +2474,10 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
 
   const recordPayment = useCallback(
     (input: RecordPaymentInput): TransactionRecord | null => {
+      if (state.currentUser?.isGuest) {
+        promptGuestSignIn("complete payments");
+        return null;
+      }
       const app = state.applications.find((item) => item.id === input.applicationId);
       if (!app) {
         pushToast("Payment Error", "Application record not found.", "error");
@@ -2434,7 +2543,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       pushToast("Payment Successful", `Transaction ID: ${txn.id}`, "success");
       return txn;
     },
-    [pushToast, state.applications]
+    [promptGuestSignIn, pushToast, state.applications, state.currentUser?.isGuest]
   );
 
   const claimTask = useCallback(
@@ -2761,6 +2870,10 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
 
   const sendCustomerReply = useCallback(
     (applicationId: string, body: string, subject?: string): boolean => {
+      if (state.currentUser?.isGuest) {
+        promptGuestSignIn("send messages");
+        return false;
+      }
       const trimmed = body.trim();
       const trimmedSubject = subject?.trim() || undefined;
       if (!trimmed) return false;
@@ -2846,11 +2959,15 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       pushToast("Message Sent", `Delivered to ${recipientOwnerEmail ?? app.ownerName ?? "Assigned Owner"}.`, "success");
       return true;
     },
-    [pushToast, state.applications, state.currentUser, state.staffAccounts]
+    [promptGuestSignIn, pushToast, state.applications, state.currentUser, state.staffAccounts]
   );
 
   const sendCustomerSupportMessage = useCallback(
     (body: string, subject?: string): boolean => {
+      if (state.currentUser?.isGuest) {
+        promptGuestSignIn("message support");
+        return false;
+      }
       const trimmed = body.trim();
       const trimmedSubject = subject?.trim() || undefined;
       if (!trimmed) return false;
@@ -2901,7 +3018,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       pushToast("Message Sent", `Delivered to ${CUSTOMER_HELP_SUPPORT.email}.`, "success");
       return true;
     },
-    [pushToast, state.currentUser]
+    [promptGuestSignIn, pushToast, state.currentUser]
   );
 
   const markTaskMessagesRead = useCallback(
@@ -3126,6 +3243,10 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
 
   const saveLockerDocument = useCallback(
     async (docDef: DocumentTypeDef, file: File): Promise<boolean> => {
+      if (state.currentUser?.isGuest) {
+        promptGuestSignIn("upload documents to your locker");
+        return false;
+      }
       if (file.size > MAX_UPLOAD_BYTES) {
         pushToast("File Too Large", `"${file.name}" exceeds the 5 MB upload limit.`, "error");
         return false;
@@ -3190,11 +3311,15 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       pushToast("Uploaded to Locker", `${docDef.label} saved securely.`, "success");
       return true;
     },
-    [pushToast]
+    [promptGuestSignIn, pushToast, state.currentUser?.isGuest]
   );
 
   const removeLockerDocument = useCallback(
     async (docTypeId: string) => {
+      if (state.currentUser?.isGuest) {
+        promptGuestSignIn("manage locker documents");
+        return;
+      }
       const existing = state.locker[docTypeId];
       if (!existing) return;
       await deleteUploadedFile(existing.fileId);
@@ -3218,10 +3343,14 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       });
       pushToast("Document Removed", existing.docLabel, "info");
     },
-    [pushToast, state.locker]
+    [promptGuestSignIn, pushToast, state.currentUser?.isGuest, state.locker]
   );
 
   const clearLocker = useCallback(async () => {
+    if (state.currentUser?.isGuest) {
+      promptGuestSignIn("clear your document locker");
+      return;
+    }
     const entries = Object.values(state.locker);
     await Promise.all(entries.map((entry) => deleteUploadedFile(entry.fileId)));
     setState((prev) => ({
@@ -3239,7 +3368,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       ),
     }));
     pushToast("Locker Cleared", "All stored documents were removed.", "info");
-  }, [pushToast, state.locker]);
+  }, [promptGuestSignIn, pushToast, state.currentUser?.isGuest, state.locker]);
 
   const markInboxRead = useCallback(() => {
     setState((prev) => {
@@ -3345,6 +3474,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     const query = rawQuery.trim();
     if (query.length < 2) return;
     setState((prev) => {
+      if (prev.currentUser?.isGuest) return prev;
       const userKey = prev.currentUser?.id || prev.currentUser?.email.toLowerCase();
       if (!userKey) return prev;
       const existing = prev.searchHistoryByUser?.[userKey] ?? [];
@@ -3443,6 +3573,11 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       removeStaffAccount,
       refreshDirectory,
       switchRole,
+      signInAsGuest,
+      isGuest: Boolean(state.currentUser?.isGuest),
+      guestPromptAction,
+      promptGuestSignIn,
+      dismissGuestPrompt,
       signOut,
       resetDemoData,
       submitApplication,
@@ -3495,6 +3630,10 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       removeStaffAccount,
       refreshDirectory,
       switchRole,
+      signInAsGuest,
+      guestPromptAction,
+      promptGuestSignIn,
+      dismissGuestPrompt,
       signOut,
       resetDemoData,
       submitApplication,

@@ -132,8 +132,16 @@ export function ServiceApplicationView({
   onPayNow,
   onViewHistory,
 }: ServiceApplicationViewProps) {
-  const { state, submitApplication, pushToast } = usePortal();
+  const { state, submitApplication, pushToast, isGuest, promptGuestSignIn } = usePortal();
   const user = state.currentUser;
+
+  const submitOrPrompt = (input: Parameters<typeof submitApplication>[0]) => {
+    if (isGuest) {
+      promptGuestSignIn("submit applications");
+      return null;
+    }
+    return submitApplication(input);
+  };
 
   const isRationCard = service.id === "ms-ration-card";
   const isRationCorrection = service.id === "ms-ration-correction";
@@ -1478,7 +1486,7 @@ export function ServiceApplicationView({
       return;
     }
 
-    const record = submitApplication({
+    const record = submitOrPrompt({
       service,
       customerName: fullName,
       customerPhone: phoneDigits,
@@ -1488,6 +1496,7 @@ export function ServiceApplicationView({
       uploadedDocs: Object.values(attachedDocs),
       notes,
     });
+    if (!record) return;
     setSubmitted(record);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -1544,7 +1553,7 @@ export function ServiceApplicationView({
       return d;
     });
 
-    const record = submitApplication({
+    const record = submitOrPrompt({
       service,
       customerName: finalName,
       customerPhone: finalPhone,
@@ -1573,6 +1582,7 @@ export function ServiceApplicationView({
       notes: finalDraft.verificationNotes || notes,
     });
     setRationPreviewOpen(false);
+    if (!record) return;
     setSubmitted(record);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -1631,7 +1641,7 @@ export function ServiceApplicationView({
       .filter(Boolean)
       .join(", ");
 
-    const record = submitApplication({
+    const record = submitOrPrompt({
       service,
       customerName: finalDraft.informantName.trim() || fullName.trim(),
       customerPhone: finalDraft.mobileNumber.replace(/\D/g, "") || phoneDigits,
@@ -1664,6 +1674,7 @@ export function ServiceApplicationView({
       notes: finalDraft.verificationNotes || notes,
     });
     setCorrectionPreviewOpen(false);
+    if (!record) return;
     setSubmitted(record);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -1708,7 +1719,7 @@ export function ServiceApplicationView({
           ? finalDraft.houseAddress
           : finalDraft.otherPlace;
 
-    const record = submitApplication({
+    const record = submitOrPrompt({
       service,
       customerName: finalDraft.applicantName.trim() || fullName.trim(),
       customerPhone: finalDraft.telephoneNo.replace(/\D/g, "") || phoneDigits,
@@ -1740,6 +1751,7 @@ export function ServiceApplicationView({
       notes: finalDraft.verificationNotes || notes,
     });
     setDeathPreviewOpen(false);
+    if (!record) return;
     setSubmitted(record);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -1784,7 +1796,7 @@ export function ServiceApplicationView({
           ? finalDraft.houseAddress
           : finalDraft.otherPlace;
 
-    const record = submitApplication({
+    const record = submitOrPrompt({
       service,
       customerName: finalDraft.applicantName.trim() || fullName.trim(),
       customerPhone: finalDraft.telephoneNo.replace(/\D/g, "") || phoneDigits,
@@ -1819,6 +1831,7 @@ export function ServiceApplicationView({
       notes: finalDraft.verificationNotes || notes,
     });
     setBirthPreviewOpen(false);
+    if (!record) return;
     setSubmitted(record);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -1875,7 +1888,7 @@ export function ServiceApplicationView({
       .filter(Boolean)
       .join(", ");
 
-    const record = submitApplication({
+    const record = submitOrPrompt({
       service,
       customerName: applicantFullName,
       customerPhone: finalDraft.contactNumber.replace(/\D/g, "") || phoneDigits,
@@ -1902,6 +1915,7 @@ export function ServiceApplicationView({
       notes: finalDraft.verificationNotes || notes,
     });
     setMissingPreviewOpen(false);
+    if (!record) return;
     setSubmitted(record);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -1975,7 +1989,7 @@ export function ServiceApplicationView({
       .filter(Boolean)
       .join(", ");
 
-    const record = submitApplication({
+    const record = submitOrPrompt({
       service,
       customerName: finalDraft.applicantName.trim() || fullName.trim(),
       customerPhone: finalDraft.mobileNo.replace(/\D/g, "") || phoneDigits,
@@ -2005,6 +2019,7 @@ export function ServiceApplicationView({
       notes: finalDraft.verificationNotes || notes,
     });
     setIncomePreviewOpen(false);
+    if (!record) return;
     setSubmitted(record);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -2080,7 +2095,7 @@ export function ServiceApplicationView({
       .filter(Boolean)
       .join(", ");
 
-    const record = submitApplication({
+    const record = submitOrPrompt({
       service,
       customerName: finalDraft.applicantName.trim() || fullName.trim(),
       customerPhone: finalDraft.mobileNo.replace(/\D/g, "") || phoneDigits,
@@ -2105,6 +2120,7 @@ export function ServiceApplicationView({
       notes: finalDraft.verificationNotes || notes,
     });
     setCastePreviewOpen(false);
+    if (!record) return;
     setSubmitted(record);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -2190,7 +2206,7 @@ export function ServiceApplicationView({
       if (val) summaryExtras[sk.outKey] = val;
     }
 
-    const record = submitApplication({
+    const record = submitOrPrompt({
       service,
       customerName: fullName.trim(),
       customerPhone: phoneDigits,
@@ -2213,6 +2229,7 @@ export function ServiceApplicationView({
       notes: finalDraft.verificationNotes || notes,
     });
     setSchemaPreviewOpen(false);
+    if (!record) return;
     setSubmitted(record);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -2265,7 +2282,7 @@ export function ServiceApplicationView({
         .filter(Boolean)
         .join(" ") || fullName.trim();
 
-    const record = submitApplication({
+    const record = submitOrPrompt({
       service,
       customerName: fullApplicant,
       customerPhone: finalDraft.mobileNo.replace(/\D/g, "") || phoneDigits,
@@ -2300,6 +2317,7 @@ export function ServiceApplicationView({
       notes: finalDraft.verificationNotes || notes,
     });
     setPanPreviewOpen(false);
+    if (!record) return;
     setSubmitted(record);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { LogIn, ShieldAlert, UserCheck } from "lucide-react";
 import { CENTER_SUPPORT, getOperatorDisplayLabel } from "@/lib/constants";
 import { usePortal } from "@/lib/portal-store";
 import type {
@@ -29,7 +30,16 @@ import { OwnerDashboard } from "./owner/owner-dashboard";
 import { ToastContainer } from "./toast-container";
 
 export function PortalShell() {
-  const { state, hydrated, switchRole } = usePortal();
+  const {
+    state,
+    hydrated,
+    switchRole,
+    isGuest,
+    guestPromptAction,
+    promptGuestSignIn,
+    dismissGuestPrompt,
+    signOut,
+  } = usePortal();
   const [customerTab, setCustomerTab] = useState<CustomerTab>("meeseva");
   const [ownerSection, setOwnerSection] = useState<OwnerNavSection>("all");
   const [workspaceView, setWorkspaceView] = useState<"customer" | "owner" | "admin">("customer");
@@ -116,10 +126,28 @@ export function PortalShell() {
             onSwitchOwnerWorkspace={handleSwitchOwnerWorkspace}
             searchQuery={searchQuery}
             onSearchChange={handleSearchChange}
-            onOpenInbox={() => setInboxOpen(true)}
-            onOpenProfile={() => setProfileOpen(true)}
+            onOpenInbox={() => {
+              if (isGuest) {
+                promptGuestSignIn("view your inbox and messages");
+                return;
+              }
+              setInboxOpen(true);
+            }}
+            onOpenProfile={() => {
+              if (isGuest) {
+                promptGuestSignIn("view or edit your profile");
+                return;
+              }
+              setProfileOpen(true);
+            }}
             onOpenSupport={() => setSupportOpen(true)}
-            onOpenGrievance={() => setGrievanceOpen(true)}
+            onOpenGrievance={() => {
+              if (isGuest) {
+                promptGuestSignIn("submit a complaint or grievance");
+                return;
+              }
+              setGrievanceOpen(true);
+            }}
             onOpenSecurity={() => setSecurityOpen(true)}
             onOpenAdminConsole={handleOpenAdminConsole}
             onViewReceipt={(txn) => setReceiptTxn(txn)}
@@ -130,6 +158,28 @@ export function PortalShell() {
               isServiceGridTab ? "pt-6 pb-10 sm:pt-8" : "py-6 sm:py-8"
             }`}
           >
+            {isGuest && (
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-2.5 text-xs no-print">
+                <div className="flex min-w-0 items-center gap-2.5 text-[var(--text-primary)]">
+                  <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-amber-500/20 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-amber-700 dark:text-amber-300">
+                    <UserCheck className="h-3.5 w-3.5" />
+                    Guest Mode
+                  </span>
+                  <span className="truncate font-medium text-[var(--text-secondary)]">
+                    Browsing catalog &amp; service previews. Sign in to save applications, upload documents, or pay.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={signOut}
+                  className="app-submit-pill !h-8 shrink-0 !rounded-full !px-3.5 !text-xs"
+                >
+                  <LogIn className="h-3.5 w-3.5" />
+                  <span>Sign In</span>
+                </button>
+              </div>
+            )}
+
             {effectiveWorkspace === "customer" && (
               <>
                 {/* Keep CustomerDashboard mounted when viewing full-page application so Back preserves exact previous list/category */}
@@ -139,7 +189,13 @@ export function PortalShell() {
                     onSelectTab={handleSelectCustomerTab}
                     searchQuery={searchQuery}
                     onApplyService={(svc) => setApplyService(svc)}
-                    onPayApplication={(app) => setPayApp(app)}
+                    onPayApplication={(app) => {
+                      if (isGuest) {
+                        promptGuestSignIn("complete payments");
+                        return;
+                      }
+                      setPayApp(app);
+                    }}
                     onViewReceipt={(txn) => setReceiptTxn(txn)}
                   />
                 </div>
@@ -149,6 +205,10 @@ export function PortalShell() {
                     service={applyService}
                     onBack={() => setApplyService(null)}
                     onPayNow={(submittedApp) => {
+                      if (isGuest) {
+                        promptGuestSignIn("complete payments");
+                        return;
+                      }
                       setApplyService(null);
                       setPayApp(submittedApp);
                     }}
@@ -214,7 +274,58 @@ export function PortalShell() {
           <GrievanceModal open={grievanceOpen} onClose={() => setGrievanceOpen(false)} />
           <SecurityModal open={securityOpen} onClose={() => setSecurityOpen(false)} />
           <ReceiptModal transaction={receiptTxn} onClose={() => setReceiptTxn(null)} />
-          {user.role === "customer" && <CustomerLiveAlert />}
+          {user.role === "customer" && !isGuest && <CustomerLiveAlert />}
+
+          {/* Sign In Required Modal for Guests attempting account-only actions */}
+          {isGuest && guestPromptAction && (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="guest-signin-prompt-title"
+              className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-xs no-print"
+            >
+              <div
+                className="w-full max-w-md rounded-2xl border border-[var(--border-subtle)] p-5 shadow-2xl animate-fade-up"
+                style={{ background: "var(--bg-surface-strong)" }}
+              >
+                <div className="flex items-start gap-3">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-500">
+                    <ShieldAlert className="h-5 w-5" />
+                  </span>
+                  <div className="min-w-0">
+                    <h3
+                      id="guest-signin-prompt-title"
+                      className="text-sm font-extrabold text-[var(--text-primary)]"
+                    >
+                      Sign In Required
+                    </h3>
+                    <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
+                      You are currently browsing in{" "}
+                      <strong className="text-[var(--text-primary)]">Guest Mode</strong>. Please
+                      sign in with your mobile number to {guestPromptAction}.
+                    </p>
+                  </div>
+                </div>
+                <div className="mt-4 flex flex-col gap-2 sm:flex-row-reverse">
+                  <button
+                    type="button"
+                    onClick={signOut}
+                    className="app-submit-pill !h-10 flex-1 !rounded-xl !text-xs"
+                  >
+                    <LogIn className="h-3.5 w-3.5" />
+                    <span>Sign In</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={dismissGuestPrompt}
+                    className="portal-btn-secondary !h-10 flex-1 !rounded-xl !text-xs font-bold"
+                  >
+                    Continue Browsing
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
           <CustomerExitGuard
             enabled={effectiveWorkspace === "customer"}
             customerTab={customerTab}

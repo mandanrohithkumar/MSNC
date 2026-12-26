@@ -8,7 +8,7 @@ import type { GrievanceCategory } from "@/lib/types";
 import { ModalShell } from "./modal-shell";
 
 export function GrievanceModal({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { submitGrievance } = usePortal();
+  const { submitGrievance, isGuest, promptGuestSignIn } = usePortal();
   const [category, setCategory] = useState<GrievanceCategory>("Service Delay");
   const [subject, setSubject] = useState("");
   const [message, setMessage] = useState("");
@@ -16,6 +16,11 @@ export function GrievanceModal({ open, onClose }: { open: boolean; onClose: () =
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isGuest) {
+      onClose();
+      promptGuestSignIn("submit a complaint or grievance");
+      return;
+    }
     if (!subject.trim() || !message.trim()) {
       setError("Please enter both a subject and complaint details.");
       return;

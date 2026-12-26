@@ -133,6 +133,10 @@ export async function sendWhatsAppOtpViaMeta(params: {
       };
     }
 
+    console.info(
+      `[WhatsApp Cloud API Accepted] mode=${config.sendMode} to=${formattedRecipient} httpStatus=${response.status} messageId=${messageId}`
+    );
+
     return {
       ok: true,
       messageId,

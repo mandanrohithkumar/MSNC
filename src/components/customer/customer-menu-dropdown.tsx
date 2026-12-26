@@ -355,9 +355,15 @@ export function CustomerMenuDropdown({
             {user.email}
           </p>
           <span
-            className={`mt-1.5 inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${roleMeta.badgeClass}`}
+            className={`mt-1.5 inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+              user.isGuest
+                ? "border border-amber-500/35 bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                : roleMeta.badgeClass
+            }`}
           >
-            {roleMeta.label} · {roleMeta.subtitle}
+            {user.isGuest
+              ? "Guest Mode · Preview Only"
+              : `${roleMeta.label} · ${roleMeta.subtitle}`}
           </span>
         </div>
 
@@ -459,7 +465,7 @@ export function CustomerMenuDropdown({
           </div>
         )}
 
-        {/* Sign Out */}
+        {/* Sign Out / Sign In (Guest Mode) */}
         <div className="mt-2 border-t border-[var(--border-subtle)] pt-1.5">
           <button
             type="button"
@@ -467,10 +473,14 @@ export function CustomerMenuDropdown({
               onCloseAll();
               signOut();
             }}
-            className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-semibold text-rose-400 transition hover:bg-rose-500/10"
+            className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-semibold transition ${
+              user.isGuest
+                ? "text-amber-600 hover:bg-amber-500/10 dark:text-amber-400"
+                : "text-rose-400 hover:bg-rose-500/10"
+            }`}
           >
             <LogOut className="h-4 w-4 shrink-0" />
-            <span>{t.signOut}</span>
+            <span>{user.isGuest ? "Sign In (Exit Guest Mode)" : t.signOut}</span>
           </button>
 
           {/* Explicit View Entry placed BELOW Sign Out */}
