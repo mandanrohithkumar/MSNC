@@ -217,6 +217,21 @@ export function AccountsMgmtTab() {
     );
   }, [state.applications, state.locker, state.registeredAccounts]);
 
+  // Split all genuine registered customers cleanly into Google vs Phone / OTP (zero records dropped)
+  const isGoogleAccount = (cust: RegisteredCustomerCredential): boolean =>
+    cust.account.provider === "google" ||
+    cust.authProvider === "google" ||
+    cust.account.id.startsWith("USR-G-");
+
+  const allGoogleCustomers = useMemo(
+    () => state.registeredAccounts.filter(isGoogleAccount),
+    [state.registeredAccounts]
+  );
+  const allPhoneCustomers = useMemo(
+    () => state.registeredAccounts.filter((cust) => !isGoogleAccount(cust)),
+    [state.registeredAccounts]
+  );
+
   // Filtered collections for Customers / Owners / Super Admins search bar
   const filteredCustomers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -232,6 +247,15 @@ export function AccountsMgmtTab() {
       );
     });
   }, [searchQuery, state.registeredAccounts]);
+
+  const filteredGoogleCustomers = useMemo(
+    () => filteredCustomers.filter(isGoogleAccount),
+    [filteredCustomers]
+  );
+  const filteredPhoneCustomers = useMemo(
+    () => filteredCustomers.filter((cust) => !isGoogleAccount(cust)),
+    [filteredCustomers]
+  );
 
   const filteredOwners = useMemo(
     () => filterStaffList(owners, searchQuery),
@@ -540,7 +564,7 @@ export function AccountsMgmtTab() {
         <DirectoryStatCard
           label="REGISTERED CUSTOMERS"
           value={String(state.registeredAccounts.length)}
-          caption={`${Math.max(0, state.registeredAccounts.length - liveCustomersCount)} logged out · ${liveCustomersCount} active`}
+          caption={`${allGoogleCustomers.length} Google · ${allPhoneCustomers.length} Phone / OTP`}
           icon={<Users className="h-5 w-5" />}
           iconBgVar="--stat-purple-bg"
           iconTextVar="--stat-purple-text"
@@ -668,64 +692,151 @@ export function AccountsMgmtTab() {
           </div>
         </div>
 
-        {/* Customers Directory Table — Unified Fit View (Zero Horizontal Scroll) */}
+        {/* Customers Directory — Side-by-Side Split View (Google | Phone Number), Zero Horizontal Scroll */}
         {directoryRole === "customers" && (
           <div className="w-full overflow-hidden">
-            <table className="w-full table-fixed text-left text-xs">
-              <thead>
-                <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                  <th className="w-[34px] px-2.5 py-3">
-                    <input
-                      type="checkbox"
-                      aria-label="Select all customers"
-                      checked={allFilteredSelected}
-                      onChange={toggleSelectAll}
-                      className="h-4 w-4 cursor-pointer rounded accent-emerald-500"
-                    />
-                  </th>
-                  <th className="w-[26%] px-2.5 py-3">Customer &amp; Account</th>
-                  <th className="w-[26%] px-2.5 py-3">Contact (Email / +91)</th>
-                  <th className="w-[22%] px-2.5 py-3">Status &amp; Timestamps</th>
-                  <th className="w-[14%] px-2.5 py-3 text-center">Activity</th>
-                  <th className="w-[12%] px-2.5 py-3 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border-subtle)]">
-                {filteredCustomers.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={6}
-                      className="px-6 py-10 text-center text-sm text-[var(--text-muted)]"
-                    >
-                      {state.registeredAccounts.length === 0
-                        ? "No customer accounts registered yet. Verified OTP sign-ups will appear here in real time."
-                        : "No customer accounts matched your search."}
-                    </td>
-                  </tr>
-                ) : (
-                  filteredCustomers.map((cust) => {
-                    const checked = selectedIds.includes(cust.account.id);
-                    const worksCount = customerWorksMap.get(cust.account.id) ?? 0;
-                    const otpEntry = state.passwordResetOtps[cust.account.id];
-                    const hasLiveOtp =
-                      otpEntry && new Date(otpEntry.expiresAt).getTime() > nowMs;
+            {/* Combined Select-All Bar */}
+            {filteredCustomers.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 px-4 py-2 text-[11px] font-semibold text-[var(--text-secondary)]">
+                <label className="inline-flex cursor-pointer items-center gap-2">
+                  <input
+                    type="checkbox"
+                    aria-label="Select all customers"
+                    checked={allFilteredSelected}
+                    onChange={toggleSelectAll}
+                    className="h-4 w-4 cursor-pointer rounded accent-emerald-500"
+                  />
+                  <span>
+                    Select All ({filteredCustomers.length} shown ·{" "}
+                    {state.registeredAccounts.length} total)
+                  </span>
+                </label>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                  {filteredGoogleCustomers.length} Google · {filteredPhoneCustomers.length} Phone / OTP
+                </span>
+              </div>
+            )}
 
-                    return (
-                      <CustomerRow
-                        key={cust.account.id}
-                        cust={cust}
-                        checked={checked}
-                        worksCount={worksCount}
-                        hasLiveOtp={Boolean(hasLiveOtp)}
-                        liveOtpCode={otpEntry?.otp}
-                        onToggleSelect={() => toggleRowSelect(cust.account.id)}
-                        onRemove={() => handleRemoveCustomer(cust.account.id)}
-                      />
-                    );
-                  })
+            <div className="grid grid-cols-1 divide-y divide-[var(--border-subtle)] xl:grid-cols-2 xl:divide-x xl:divide-y-0">
+              {/* LEFT SIDE: Continue with Google */}
+              <div className="min-w-0">
+                <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-4 py-3">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-white shadow-xs">
+                      <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" aria-hidden="true">
+                        <path
+                          fill="#4285F4"
+                          d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
+                        />
+                        <path
+                          fill="#34A853"
+                          d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"
+                        />
+                        <path
+                          fill="#FBBC05"
+                          d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"
+                        />
+                        <path
+                          fill="#EA4335"
+                          d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
+                        />
+                      </svg>
+                    </span>
+                    <div className="min-w-0">
+                      <h4 className="truncate text-xs font-extrabold tracking-tight text-[var(--text-primary)] sm:text-sm">
+                        Continue with Google
+                      </h4>
+                      <p className="truncate text-[10px] text-[var(--text-muted)]">
+                        Google OAuth verified customer accounts
+                      </p>
+                    </div>
+                  </div>
+                  <span className="shrink-0 rounded-full border border-sky-500/30 bg-sky-500/12 px-2.5 py-0.5 text-[11px] font-bold text-sky-600 dark:text-sky-300">
+                    {filteredGoogleCustomers.length}
+                  </span>
+                </div>
+
+                {filteredGoogleCustomers.length === 0 ? (
+                  <p className="px-4 py-10 text-center text-xs text-[var(--text-muted)]">
+                    {allGoogleCustomers.length === 0
+                      ? "No Google Sign-In customers yet."
+                      : "No Google customers matched your search."}
+                  </p>
+                ) : (
+                  <div className="divide-y divide-[var(--border-subtle)]">
+                    {filteredGoogleCustomers.map((cust) => {
+                      const otpEntry = state.passwordResetOtps[cust.account.id];
+                      const hasLiveOtp =
+                        otpEntry && new Date(otpEntry.expiresAt).getTime() > nowMs;
+                      return (
+                        <CustomerSplitCard
+                          key={cust.account.id}
+                          cust={cust}
+                          variant="google"
+                          checked={selectedIds.includes(cust.account.id)}
+                          worksCount={customerWorksMap.get(cust.account.id) ?? 0}
+                          hasLiveOtp={Boolean(hasLiveOtp)}
+                          liveOtpCode={otpEntry?.otp}
+                          onToggleSelect={() => toggleRowSelect(cust.account.id)}
+                          onRemove={() => handleRemoveCustomer(cust.account.id)}
+                        />
+                      );
+                    })}
+                  </div>
                 )}
-              </tbody>
-            </table>
+              </div>
+
+              {/* RIGHT SIDE: Continue with Phone Number */}
+              <div className="min-w-0">
+                <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-4 py-3">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/15 text-emerald-600 dark:text-emerald-300">
+                      <Phone className="h-3.5 w-3.5" />
+                    </span>
+                    <div className="min-w-0">
+                      <h4 className="truncate text-xs font-extrabold tracking-tight text-[var(--text-primary)] sm:text-sm">
+                        Continue with Phone Number
+                      </h4>
+                      <p className="truncate text-[10px] text-[var(--text-muted)]">
+                        Phone / WhatsApp OTP &amp; registered accounts
+                      </p>
+                    </div>
+                  </div>
+                  <span className="shrink-0 rounded-full border border-emerald-500/30 bg-emerald-500/12 px-2.5 py-0.5 text-[11px] font-bold text-emerald-600 dark:text-emerald-300">
+                    {filteredPhoneCustomers.length}
+                  </span>
+                </div>
+
+                {filteredPhoneCustomers.length === 0 ? (
+                  <p className="px-4 py-10 text-center text-xs text-[var(--text-muted)]">
+                    {allPhoneCustomers.length === 0
+                      ? "No Phone / OTP customers registered yet."
+                      : "No Phone / OTP customers matched your search."}
+                  </p>
+                ) : (
+                  <div className="divide-y divide-[var(--border-subtle)]">
+                    {filteredPhoneCustomers.map((cust) => {
+                      const otpEntry = state.passwordResetOtps[cust.account.id];
+                      const hasLiveOtp =
+                        otpEntry && new Date(otpEntry.expiresAt).getTime() > nowMs;
+                      return (
+                        <CustomerSplitCard
+                          key={cust.account.id}
+                          cust={cust}
+                          variant="phone"
+                          checked={selectedIds.includes(cust.account.id)}
+                          worksCount={customerWorksMap.get(cust.account.id) ?? 0}
+                          hasLiveOtp={Boolean(hasLiveOtp)}
+                          liveOtpCode={otpEntry?.otp}
+                          onToggleSelect={() => toggleRowSelect(cust.account.id)}
+                          onRemove={() => handleRemoveCustomer(cust.account.id)}
+                        />
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
         )}
 
@@ -979,6 +1090,157 @@ function RoleSwitcherPill({
         {count}
       </span>
     </button>
+  );
+}
+
+function CustomerSplitCard({
+  cust,
+  variant,
+  checked,
+  worksCount,
+  hasLiveOtp,
+  liveOtpCode,
+  onToggleSelect,
+  onRemove,
+}: {
+  cust: RegisteredCustomerCredential;
+  variant: "google" | "phone";
+  checked: boolean;
+  worksCount: number;
+  hasLiveOtp: boolean;
+  liveOtpCode?: string;
+  onToggleSelect: () => void;
+  onRemove: () => void;
+}) {
+  const username = cust.username ?? cust.email.split("@")[0];
+  const phone10 = cust.phone.replace(/\D/g, "").slice(-10);
+  const emailDisplay =
+    cust.email && !cust.email.endsWith("@whatsapp.msnportal.local") ? cust.email : "";
+
+  return (
+    <div className="space-y-2.5 p-3.5 transition hover:bg-[var(--bg-elevated)]/55 sm:p-4">
+      <div className="flex items-start gap-2.5">
+        <input
+          type="checkbox"
+          aria-label={`Select ${cust.account.name}`}
+          checked={checked}
+          onChange={onToggleSelect}
+          className="mt-1 h-4 w-4 shrink-0 cursor-pointer rounded accent-emerald-500"
+        />
+        <CustomerAvatar
+          name={cust.account.name}
+          initials={cust.account.avatarInitials}
+          photoUrl={
+            cust.account.avatarUrl ||
+            (cust.faceVerified ? cust.faceSnapshotUrl : undefined)
+          }
+        />
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <p className="break-words text-xs font-extrabold text-[var(--text-primary)] sm:text-[13px]">
+              {cust.account.name}
+            </p>
+            {cust.isOnline ? (
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-500">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
+                Active
+              </span>
+            ) : (
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--bg-elevated)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-muted)]">
+                <Clock className="h-2.5 w-2.5" />
+                Logged Out
+              </span>
+            )}
+          </div>
+          <p className="truncate font-mono text-[10px] font-semibold text-sky-500">{username}</p>
+          <p className="truncate text-[10px] uppercase tracking-wide text-[var(--text-muted)]">
+            {cust.account.id}
+          </p>
+          <div className="mt-1.5 flex flex-wrap gap-1">
+            {variant === "google" ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/15 px-2 py-0.5 text-[9px] font-bold text-sky-600 dark:text-sky-300">
+                Google
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[9px] font-bold text-emerald-600 dark:text-emerald-300">
+                <Phone className="h-2.5 w-2.5" />
+                Phone / OTP
+              </span>
+            )}
+            {cust.phoneVerified && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[9px] font-bold text-emerald-600 dark:text-emerald-300">
+                <MessageCircle className="h-2.5 w-2.5" />
+                WA Verified
+              </span>
+            )}
+            {hasLiveOtp && liveOtpCode && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 font-mono text-[9px] font-bold text-amber-500">
+                <KeyRound className="h-2.5 w-2.5" />
+                {liveOtpCode}
+              </span>
+            )}
+            {cust.paymentStatus === "Paid" &&
+              typeof cust.paidAmountInr === "number" &&
+              cust.paidAmountInr > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/15 px-2 py-0.5 text-[9px] font-bold text-sky-600 dark:text-sky-300">
+                  <CreditCard className="h-2.5 w-2.5" />
+                  {formatINR(cust.paidAmountInr)}
+                </span>
+              )}
+          </div>
+        </div>
+      </div>
+
+      {/* Contact & Timestamps Grid — zero horizontal scroll */}
+      <div className="grid grid-cols-1 gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 p-2.5 text-[10px] sm:grid-cols-2">
+        <div className="min-w-0 space-y-0.5">
+          <p className="font-mono font-bold text-[var(--text-primary)]">
+            {phone10 ? `+91 ${phone10}` : "No phone linked"}
+          </p>
+          <p className="break-all text-[var(--text-secondary)]">
+            {emailDisplay || "No email linked"}
+          </p>
+        </div>
+        <div className="min-w-0 space-y-0.5 text-[var(--text-secondary)]">
+          <p>
+            <span className="font-semibold text-[var(--text-muted)]">Created:</span>{" "}
+            {cust.account.createdAt ? formatDateTime(cust.account.createdAt) : "—"}
+          </p>
+          <p>
+            <span className="font-semibold text-[var(--text-muted)]">In:</span>{" "}
+            {cust.lastLoginAt ? formatDateTime(cust.lastLoginAt) : "Never"}
+          </p>
+          <p>
+            <span className="font-semibold text-[var(--text-muted)]">Out:</span>{" "}
+            {cust.lastLogoutAt ? formatDateTime(cust.lastLogoutAt) : "—"}
+          </p>
+        </div>
+      </div>
+
+      {/* Activity & Remove Row */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1 text-[10px] font-bold">
+          <span title="Total Logins" className="rounded bg-sky-500/12 px-1.5 py-0.5 font-mono text-sky-500">
+            In {cust.totalLogins ?? 0}
+          </span>
+          <span title="Total Logouts" className="rounded bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[var(--text-secondary)]">
+            Out {cust.totalLogouts ?? 0}
+          </span>
+          <span title="Works Uploaded" className="rounded bg-purple-500/12 px-1.5 py-0.5 font-mono text-purple-500">
+            Docs {worksCount}
+          </span>
+        </div>
+
+        <button
+          type="button"
+          onClick={onRemove}
+          className="inline-flex h-7 items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 text-[10px] font-bold text-rose-500 transition hover:bg-rose-500/20"
+        >
+          <Trash2 className="h-3 w-3" />
+          <span>Remove</span>
+        </button>
+      </div>
+    </div>
   );
 }
 
