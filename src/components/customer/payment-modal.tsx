@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { load } from "@cashfreepayments/cashfree-js";
 import {
   AlertTriangle,
@@ -66,6 +66,30 @@ function normalizeCleanAmount(raw: number): number {
   if (!Number.isFinite(raw) || raw <= 0) return 0;
   return Number((Math.round(raw * 100) / 100).toFixed(2));
 }
+
+const MemoizedQrBox = memo(function MemoizedQrBox({
+  value,
+  loading,
+}: {
+  value: string;
+  loading: boolean;
+}) {
+  return (
+    <div
+      className="mx-auto flex items-center justify-center rounded-[12px] bg-white p-3 shadow-md"
+      style={{ width: "220px", height: "220px", aspectRatio: "1 / 1" }}
+    >
+      {loading || !value ? (
+        <div className="flex flex-col items-center justify-center gap-2 text-slate-400">
+          <Loader2 className="h-7 w-7 animate-spin" />
+          <span className="text-[11px] font-medium">Generating QR...</span>
+        </div>
+      ) : (
+        <QRCodeSVG value={value} size={196} level="M" includeMargin={false} />
+      )}
+    </div>
+  );
+});
 
 export function PaymentModal({
   application,
@@ -308,17 +332,20 @@ export function PaymentModal({
     };
   }, [application, order, phase, checkOrderStatus]);
 
-  if (!application) return null;
-
   const merchantVpa = order?.merchantVpa ?? CENTER_SUPPORT.upiId;
-  const amountInr = normalizeCleanAmount(order?.amountInr ?? application.fee);
-  const qrPayload =
-    order?.qrPayload ||
-    `upi://pay?pa=${encodeURIComponent(merchantVpa)}&pn=${encodeURIComponent(
+  const amountInr = normalizeCleanAmount(order?.amountInr ?? application?.fee ?? 0);
+  const stableOrderId = order?.orderId ?? "";
+  const stableQrPayload = useMemo(() => {
+    if (!stableOrderId || !application) return "";
+    if (order?.qrPayload) return order.qrPayload;
+    return `upi://pay?pa=${encodeURIComponent(merchantVpa)}&pn=${encodeURIComponent(
       "MSN COMMUNICATIONS"
     )}&am=${amountInr.toFixed(2)}&cu=INR&tr=${encodeURIComponent(
-      order?.orderId ?? application.id
-    )}&tn=${encodeURIComponent(`${application.serviceTitle} - ${order?.orderId ?? application.id}`)}`;
+      stableOrderId
+    )}&tn=${encodeURIComponent(`${application.serviceTitle} - ${stableOrderId}`)}`;
+  }, [stableOrderId, order?.qrPayload, merchantVpa, amountInr, application?.serviceTitle]);
+
+  if (!application) return null;
 
   // Official Cashfree Verified Merchant Checkout (replaces all raw unsigned UPI deep links)
   const handleLaunchCashfreeCheckout = async () => {
@@ -640,22 +667,18 @@ export function PaymentModal({
             </div>
           )}
 
-          {/* Primary Verified Cashfree Merchant Checkout Banner (eliminates unsigned deep-link declines) */}
-          {isCashfreeLive && (
+          {/* Desktop/Laptop: Verified Cashfree CTA banner */}
+          {!isTouchDevice && isCashfreeLive && (
             <div className="mb-4 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 p-4 text-center">
               <p className="flex items-center justify-center gap-1.5 text-xs font-extrabold text-emerald-600 dark:text-emerald-300">
                 <ShieldCheck className="h-4 w-4" />
-                Verified Merchant UPI, Cards &amp; Net Banking
-              </p>
-              <p className="mt-1 text-[11px] text-[var(--text-secondary)]">
-                Launches PhonePe, Google Pay, Paytm &amp; UPI via signed Cashfree merchant order
-                (no NPCI security declines or false limit errors).
+                Verified Merchant Checkout (Cashfree)
               </p>
               <button
                 type="button"
                 onClick={() => void handleLaunchCashfreeCheckout()}
                 disabled={launchingGateway || orderLoading}
-                className="portal-btn-primary mt-3 w-full !py-3 text-sm font-bold"
+                className="portal-btn-primary mt-2.5 w-full !py-2.5 text-sm font-bold"
               >
                 {launchingGateway ? (
                   <>
@@ -664,8 +687,8 @@ export function PaymentModal({
                   </>
                 ) : (
                   <>
-                    <Smartphone className="h-4 w-4" />
-                    Pay {formatINR(amountInr)} Securely (PhonePe / GPay / Cards)
+                    <ShieldCheck className="h-4 w-4" />
+                    Pay {formatINR(amountInr)} via Cashfree (UPI / Cards / Net Banking)
                   </>
                 )}
               </button>
@@ -697,7 +720,15 @@ export function PaymentModal({
           <div className="grid grid-cols-3 gap-2">
             {(
               [
-                { id: "UPI", label: "QR / UPI ID", icon: <QrCode className="h-4 w-4" /> },
+                {
+                  id: "UPI",
+                  label: isTouchDevice && isCashfreeLive ? "UPI Apps / QR" : "QR / UPI ID",
+                  icon: isTouchDevice && isCashfreeLive ? (
+                    <Smartphone className="h-4 w-4" />
+                  ) : (
+                    <QrCode className="h-4 w-4" />
+                  ),
+                },
                 { id: "Net Banking", label: "Net Banking", icon: <Building2 className="h-4 w-4" /> },
                 {
                   id: "Debit/Credit Card",
@@ -728,8 +759,67 @@ export function PaymentModal({
           <div className="mt-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-4">
             {method === "UPI" && (
               <div className="flex flex-col items-center space-y-3 text-center">
-                <div ref={qrContainerRef} className="rounded-2xl bg-white p-3 shadow-md">
-                  <QRCodeSVG value={qrPayload} size={156} level="M" includeMargin={false} />
+                {/* Mobile / Tablet WITH Verified Cashfree UPI Apps: Apps FIRST, OR divider, Static QR BELOW */}
+                {isTouchDevice && isCashfreeLive && (
+                  <>
+                    <div className="w-full space-y-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3">
+                      <p className="flex items-center justify-center gap-1.5 text-xs font-extrabold text-emerald-600 dark:text-emerald-300">
+                        <ShieldCheck className="h-4 w-4" />
+                        Pay Directly via Verified UPI Apps
+                      </p>
+                      <div className="grid grid-cols-3 gap-2 text-[11px] font-bold text-[var(--text-primary)]">
+                        <div className="flex flex-col items-center gap-1 rounded-lg border border-[#5f259f]/30 bg-[#5f259f]/10 py-2">
+                          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#5f259f] text-[10px] font-extrabold text-white">
+                            Pe
+                          </span>
+                          <span>PhonePe</span>
+                        </div>
+                        <div className="flex flex-col items-center gap-1 rounded-lg border border-[#4285F4]/30 bg-[#4285F4]/10 py-2">
+                          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white text-[10px] font-extrabold text-[#4285F4] ring-1 ring-slate-200">
+                            G
+                          </span>
+                          <span>GPay</span>
+                        </div>
+                        <div className="flex flex-col items-center gap-1 rounded-lg border border-[#00BAF2]/30 bg-[#00BAF2]/10 py-2">
+                          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#002970] text-[9px] font-extrabold text-[#00BAF2]">
+                            Pay
+                          </span>
+                          <span>Paytm</span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleLaunchCashfreeCheckout()}
+                        disabled={launchingGateway || orderLoading}
+                        className="portal-btn-primary w-full !py-2.5 text-sm font-bold"
+                      >
+                        {launchingGateway ? (
+                          <>
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                            Opening Verified UPI Apps...
+                          </>
+                        ) : (
+                          <>
+                            <Smartphone className="h-4 w-4" />
+                            Pay {formatINR(amountInr)} Securely
+                          </>
+                        )}
+                      </button>
+                    </div>
+
+                    <div className="flex w-full items-center gap-3 py-0.5">
+                      <span className="h-px flex-1 bg-[var(--border-subtle)]" />
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                        OR scan QR code
+                      </span>
+                      <span className="h-px flex-1 bg-[var(--border-subtle)]" />
+                    </div>
+                  </>
+                )}
+
+                {/* Stable, memoized 220x220 QR Code (never regenerates/flickers during polling) */}
+                <div ref={qrContainerRef}>
+                  <MemoizedQrBox value={stableQrPayload} loading={orderLoading} />
                 </div>
                 <p className="text-xs font-semibold text-[var(--text-primary)]">
                   Scan QR Code with PhonePe, Google Pay, Paytm, or BHIM

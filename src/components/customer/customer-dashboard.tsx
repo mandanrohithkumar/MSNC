@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Building2, FolderLock, Globe, History } from "lucide-react";
 import { usePortal } from "@/lib/portal-store";
 import type {
@@ -23,6 +23,8 @@ interface CustomerDashboardProps {
   onViewReceipt: (txn: TransactionRecord) => void;
 }
 
+const SWIPE_TABS: CustomerTab[] = ["meeseva", "online", "locker"];
+
 export function CustomerDashboard({
   activeTab,
   onSelectTab,
@@ -33,10 +35,91 @@ export function CustomerDashboard({
 }: CustomerDashboardProps) {
   const { state, t } = usePortal();
   const [viewingOnlineCategory, setViewingOnlineCategory] = useState(false);
+  const [isMobileViewport, setIsMobileViewport] = useState(false);
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const programmaticTargetRef = useRef<number | null>(null);
+  const programmaticTimerRef = useRef<number | null>(null);
+  const lastMountedMobileRef = useRef(false);
 
   useEffect(() => {
-    setViewingOnlineCategory(false);
+    const mq = window.matchMedia("(max-width: 768px)");
+    const sync = () => setIsMobileViewport(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
+
+  useEffect(() => {
+    if (activeTab !== "online") {
+      setViewingOnlineCategory(false);
+    }
   }, [activeTab]);
+
+  // Tap on top dynamic bar → smoothly slide 3-panel track to matching panel
+  useEffect(() => {
+    if (!isMobileViewport || activeTab === "history") {
+      lastMountedMobileRef.current = false;
+      return;
+    }
+    const el = trackRef.current;
+    if (!el) return;
+    const targetIdx = SWIPE_TABS.indexOf(activeTab);
+    if (targetIdx < 0) return;
+
+    const targetLeft = targetIdx * el.clientWidth;
+    if (!lastMountedMobileRef.current) {
+      lastMountedMobileRef.current = true;
+      el.scrollTo({ left: targetLeft, behavior: "auto" });
+      return;
+    }
+
+    if (Math.abs(el.scrollLeft - targetLeft) < 8) return;
+
+    programmaticTargetRef.current = targetIdx;
+    if (programmaticTimerRef.current !== null) {
+      window.clearTimeout(programmaticTimerRef.current);
+    }
+    programmaticTimerRef.current = window.setTimeout(() => {
+      programmaticTargetRef.current = null;
+    }, 600);
+
+    el.scrollTo({ left: targetLeft, behavior: "smooth" });
+  }, [activeTab, isMobileViewport]);
+
+  // Swipe left/right → sync active tab highlight in top dynamic bar
+  const handleTrackScroll = () => {
+    const el = trackRef.current;
+    if (!el || el.clientWidth <= 0) return;
+    if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    rafRef.current = requestAnimationFrame(() => {
+      const idx = Math.min(
+        SWIPE_TABS.length - 1,
+        Math.max(0, Math.round(el.scrollLeft / el.clientWidth))
+      );
+      if (programmaticTargetRef.current !== null) {
+        if (Math.abs(el.scrollLeft - programmaticTargetRef.current * el.clientWidth) < 8) {
+          programmaticTargetRef.current = null;
+          if (programmaticTimerRef.current !== null) {
+            window.clearTimeout(programmaticTimerRef.current);
+            programmaticTimerRef.current = null;
+          }
+        }
+        return;
+      }
+      const nextTab = SWIPE_TABS[idx];
+      if (nextTab && nextTab !== activeTab) {
+        onSelectTab(nextTab);
+      }
+    });
+  };
+
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      if (programmaticTimerRef.current !== null) window.clearTimeout(programmaticTimerRef.current);
+    };
+  }, []);
 
   const activeServices = useMemo(
     () => state.services.filter((s) => s.isActive),
@@ -114,18 +197,36 @@ export function CustomerDashboard({
         </section>
       )}
 
-      {/* Active Tab Content */}
-      {activeTab === "meeseva" && (
-        <div className="space-y-8">
-          {!viewingOnlineCategory && (
-            <MeesevaServices
-              services={meesevaFiltered}
-              onApply={onApplyService}
-              onBack={() => onSelectTab("online")}
-            />
-          )}
-          {/* When searching from the navbar, also show matching Online Works categories below */}
-          {isFilteringCatalog && onlineFiltered.length > 0 && (
+      {/* Active Tab Content: 3-Panel Swipeable Track on Mobile (<= 768px) / Conditional on Desktop */}
+      {isMobileViewport && activeTab !== "history" ? (
+        <div
+          ref={trackRef}
+          onScroll={handleTrackScroll}
+          className="mobile-home-swipe-track"
+          aria-label="Swipe between MeeSeva, Online Works, and Documents"
+        >
+          {/* Slide 1: MeeSeva Services */}
+          <div className="mobile-home-swipe-slide space-y-6">
+            {!viewingOnlineCategory && (
+              <MeesevaServices
+                services={meesevaFiltered}
+                onApply={onApplyService}
+                onBack={() => onSelectTab("online")}
+              />
+            )}
+            {isFilteringCatalog && onlineFiltered.length > 0 && (
+              <OnlineWorks
+                services={onlineFiltered}
+                searchQuery={searchQuery}
+                activeFilter="all"
+                onApply={onApplyService}
+                onCategoryActiveChange={setViewingOnlineCategory}
+              />
+            )}
+          </div>
+
+          {/* Slide 2: Online Services */}
+          <div className="mobile-home-swipe-slide space-y-6">
             <OnlineWorks
               services={onlineFiltered}
               searchQuery={searchQuery}
@@ -133,30 +234,66 @@ export function CustomerDashboard({
               onApply={onApplyService}
               onCategoryActiveChange={setViewingOnlineCategory}
             />
-          )}
-        </div>
-      )}
+            {!viewingOnlineCategory && isFilteringCatalog && meesevaFiltered.length > 0 && (
+              <MeesevaServices
+                services={meesevaFiltered}
+                onApply={onApplyService}
+                showHeader={false}
+              />
+            )}
+          </div>
 
-      {activeTab === "online" && (
-        <div className="space-y-8">
-          <OnlineWorks
-            services={onlineFiltered}
-            searchQuery={searchQuery}
-            activeFilter="all"
-            onApply={onApplyService}
-            onCategoryActiveChange={setViewingOnlineCategory}
-          />
-          {!viewingOnlineCategory && isFilteringCatalog && meesevaFiltered.length > 0 && (
-            <MeesevaServices
-              services={meesevaFiltered}
-              onApply={onApplyService}
-              showHeader={false}
-            />
-          )}
+          {/* Slide 3: Documents */}
+          <div className="mobile-home-swipe-slide">
+            <DocumentLocker searchQuery={searchQuery} />
+          </div>
         </div>
-      )}
+      ) : (
+        <>
+          {activeTab === "meeseva" && (
+            <div className="space-y-8">
+              {!viewingOnlineCategory && (
+                <MeesevaServices
+                  services={meesevaFiltered}
+                  onApply={onApplyService}
+                  onBack={() => onSelectTab("online")}
+                />
+              )}
+              {/* When searching from the navbar, also show matching Online Works categories below */}
+              {isFilteringCatalog && onlineFiltered.length > 0 && (
+                <OnlineWorks
+                  services={onlineFiltered}
+                  searchQuery={searchQuery}
+                  activeFilter="all"
+                  onApply={onApplyService}
+                  onCategoryActiveChange={setViewingOnlineCategory}
+                />
+              )}
+            </div>
+          )}
 
-      {activeTab === "locker" && <DocumentLocker searchQuery={searchQuery} />}
+          {activeTab === "online" && (
+            <div className="space-y-8">
+              <OnlineWorks
+                services={onlineFiltered}
+                searchQuery={searchQuery}
+                activeFilter="all"
+                onApply={onApplyService}
+                onCategoryActiveChange={setViewingOnlineCategory}
+              />
+              {!viewingOnlineCategory && isFilteringCatalog && meesevaFiltered.length > 0 && (
+                <MeesevaServices
+                  services={meesevaFiltered}
+                  onApply={onApplyService}
+                  showHeader={false}
+                />
+              )}
+            </div>
+          )}
+
+          {activeTab === "locker" && <DocumentLocker searchQuery={searchQuery} />}
+        </>
+      )}
 
       {activeTab === "history" && (
         <HistoryPayments
