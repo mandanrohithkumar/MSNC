@@ -63,6 +63,26 @@ function formatCountdown(expiresAtIso: string, nowMs: number): { label: string; 
   };
 }
 
+function formatCompactDate(iso?: string): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d
+    .toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "2-digit" })
+    .replace(/-/g, " ");
+}
+
+function formatCompactTime(iso?: string): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleTimeString("en-IN", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  });
+}
+
 export function AccountsMgmtTab() {
   const {
     state,
@@ -794,7 +814,7 @@ export function AccountsMgmtTab() {
                   <>
                     <div
                       key={`google-page-${safeGooglePage}`}
-                      className="max-h-[680px] divide-y divide-[var(--border-subtle)] overflow-y-auto overflow-x-hidden animate-fade-up [scrollbar-width:thin]"
+                      className="divide-y divide-[var(--border-subtle)] overflow-x-hidden animate-fade-up"
                     >
                       {pagedGoogleCustomers.map((cust) => {
                         const otpEntry = state.passwordResetOtps[cust.account.id];
@@ -858,7 +878,7 @@ export function AccountsMgmtTab() {
                   <>
                     <div
                       key={`phone-page-${safePhonePage}`}
-                      className="max-h-[680px] divide-y divide-[var(--border-subtle)] overflow-y-auto overflow-x-hidden animate-fade-up [scrollbar-width:thin]"
+                      className="divide-y divide-[var(--border-subtle)] overflow-x-hidden animate-fade-up"
                     >
                       {pagedPhoneCustomers.map((cust) => {
                         const otpEntry = state.passwordResetOtps[cust.account.id];
@@ -1214,21 +1234,34 @@ function CustomerSplitCard({
   onRemove: () => void;
 }) {
   const [logOpen, setLogOpen] = useState(false);
-  const username = cust.username ?? cust.email.split("@")[0];
+  const rawUsername = cust.username ?? cust.email.split("@")[0];
+  const displayHandle = rawUsername
+    ? rawUsername.startsWith("@")
+      ? rawUsername
+      : `@${rawUsername}`
+    : "";
   const phone10 = cust.phone.replace(/\D/g, "").slice(-10);
   const emailDisplay =
     cust.email && !cust.email.endsWith("@whatsapp.msnportal.local") ? cust.email : "";
+  const contactParts = [
+    cust.account.id,
+    emailDisplay,
+    phone10 ? `+91 ${phone10}` : "",
+  ].filter(Boolean);
   const logs = cust.activityLogs ?? [];
+  const totalLogins = cust.totalLogins ?? 0;
+  const totalLogouts = cust.totalLogouts ?? 0;
 
   return (
-    <div className="space-y-2.5 p-3.5 transition hover:bg-[var(--bg-elevated)]/55 sm:p-4">
-      <div className="flex items-start gap-2.5">
+    <div className="space-y-1 px-3 py-2 transition hover:bg-[var(--bg-elevated)]/55">
+      {/* Row 1: Single tight header row */}
+      <div className="flex min-w-0 items-center gap-2">
         <input
           type="checkbox"
           aria-label={`Select ${cust.account.name}`}
           checked={checked}
           onChange={onToggleSelect}
-          className="mt-1 h-4 w-4 shrink-0 cursor-pointer rounded accent-emerald-500"
+          className="h-3.5 w-3.5 shrink-0 cursor-pointer rounded accent-emerald-500"
         />
         <CustomerAvatar
           name={cust.account.name}
@@ -1238,46 +1271,88 @@ function CustomerSplitCard({
             (cust.faceVerified ? cust.faceSnapshotUrl : undefined)
           }
         />
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center justify-between gap-1.5">
-            <p className="break-words text-xs font-extrabold text-[var(--text-primary)] sm:text-[13px]">
-              {cust.account.name}
-            </p>
-            {cust.isOnline ? (
-              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-500">
-                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
-                Active
-              </span>
-            ) : (
-              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--bg-elevated)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-muted)]">
-                <Clock className="h-2.5 w-2.5" />
-                Logged Out
-              </span>
-            )}
-          </div>
-          <p className="truncate font-mono text-[10px] font-semibold text-sky-500">{username}</p>
-          <p className="truncate text-[10px] uppercase tracking-wide text-[var(--text-muted)]">
-            {cust.account.id}
+        <div className="flex min-w-0 flex-1 items-baseline gap-1.5 overflow-hidden">
+          <p
+            title={cust.account.name}
+            className="min-w-0 truncate whitespace-nowrap text-xs font-extrabold text-[var(--text-primary)]"
+          >
+            {cust.account.name}
           </p>
-          <div className="mt-1.5 flex flex-wrap gap-1">
-            {variant === "google" ? (
-              <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/15 px-2 py-0.5 text-[9px] font-bold text-sky-600 dark:text-sky-300">
-                Google
+          {displayHandle && (
+            <span
+              title={displayHandle}
+              className="hidden min-w-0 shrink truncate whitespace-nowrap font-mono text-[10px] font-medium text-[var(--text-muted)] sm:inline"
+            >
+              {displayHandle}
+            </span>
+          )}
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          {variant === "google" ? (
+            <span className="inline-flex items-center rounded-full bg-sky-500/15 px-1.5 py-0.5 text-[9px] font-bold text-sky-600 dark:text-sky-300">
+              Google
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-bold text-emerald-600 dark:text-emerald-300">
+              <Phone className="h-2.5 w-2.5" />
+              Phone
+            </span>
+          )}
+          {cust.isOnline ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-bold text-emerald-500">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
+              Active
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-0.5 rounded-full bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[9px] font-semibold text-[var(--text-muted)]">
+              <Clock className="h-2.5 w-2.5" />
+              Logged Out
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Row 2: Single subtle ID + contact line */}
+      <div className="flex min-w-0 items-center justify-between gap-2 text-[11px] leading-tight sm:pl-[62px]">
+        <p
+          title={contactParts.join(" · ")}
+          className="min-w-0 truncate whitespace-nowrap text-[var(--text-secondary)]"
+        >
+          <span className="font-mono text-[10px] uppercase tracking-wide text-[var(--text-muted)]">
+            {cust.account.id}
+          </span>
+          {emailDisplay && (
+            <>
+              <span className="mx-1 text-[var(--text-muted)]">·</span>
+              <span>{emailDisplay}</span>
+            </>
+          )}
+          {phone10 && (
+            <>
+              <span className="mx-1 text-[var(--text-muted)]">·</span>
+              <span className="font-mono font-semibold text-[var(--text-primary)]">
+                +91 {phone10}
               </span>
-            ) : (
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[9px] font-bold text-emerald-600 dark:text-emerald-300">
-                <Phone className="h-2.5 w-2.5" />
-                Phone / OTP
-              </span>
-            )}
+            </>
+          )}
+        </p>
+        {(cust.phoneVerified ||
+          (hasLiveOtp && liveOtpCode) ||
+          (cust.paymentStatus === "Paid" &&
+            typeof cust.paidAmountInr === "number" &&
+            cust.paidAmountInr > 0)) && (
+          <div className="flex shrink-0 items-center gap-1">
             {cust.phoneVerified && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[9px] font-bold text-emerald-600 dark:text-emerald-300">
+              <span
+                title="WhatsApp Verified"
+                className="inline-flex items-center gap-0.5 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-bold text-emerald-600 dark:text-emerald-300"
+              >
                 <MessageCircle className="h-2.5 w-2.5" />
-                WA Verified
+                WA
               </span>
             )}
             {hasLiveOtp && liveOtpCode && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 font-mono text-[9px] font-bold text-amber-500">
+              <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-500/15 px-1.5 py-0.5 font-mono text-[9px] font-bold text-amber-500">
                 <KeyRound className="h-2.5 w-2.5" />
                 {liveOtpCode}
               </span>
@@ -1285,125 +1360,123 @@ function CustomerSplitCard({
             {cust.paymentStatus === "Paid" &&
               typeof cust.paidAmountInr === "number" &&
               cust.paidAmountInr > 0 && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/15 px-2 py-0.5 text-[9px] font-bold text-sky-600 dark:text-sky-300">
+                <span className="inline-flex items-center gap-0.5 rounded-full bg-sky-500/15 px-1.5 py-0.5 text-[9px] font-bold text-sky-600 dark:text-sky-300">
                   <CreditCard className="h-2.5 w-2.5" />
                   {formatINR(cust.paidAmountInr)}
                 </span>
               )}
           </div>
-        </div>
-      </div>
-
-      {/* Contact Row */}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
-        <span className="font-mono font-bold text-[var(--text-primary)]">
-          {phone10 ? `+91 ${phone10}` : "No phone linked"}
-        </span>
-        <span className="break-all text-[var(--text-secondary)]">
-          {emailDisplay || "No email linked"}
-        </span>
-      </div>
-
-      {/* Dedicated Compact Timing Box (directly below status/identity) */}
-      <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/70 p-2.5 text-[10px]">
-        <div className="mb-1.5 flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1 font-extrabold uppercase tracking-wider text-[var(--text-primary)]">
-            <Clock className="h-3 w-3 text-sky-500" />
-            Timing
-          </span>
-          <span className="font-mono font-bold text-[var(--text-secondary)]">
-            Logins: {cust.totalLogins ?? 0} | Logouts: {cust.totalLogouts ?? 0}
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 gap-0.5 text-[var(--text-secondary)] sm:grid-cols-2">
-          <p>
-            <span className="font-semibold text-[var(--text-muted)]">Joined:</span>{" "}
-            {cust.account.createdAt ? formatDateTime(cust.account.createdAt) : "—"}
-          </p>
-          <p>
-            <span className="font-semibold text-[var(--text-muted)]">Latest In:</span>{" "}
-            {cust.lastLoginAt ? formatDateTime(cust.lastLoginAt) : "Never"}
-          </p>
-          <p>
-            <span className="font-semibold text-[var(--text-muted)]">Latest Out:</span>{" "}
-            {cust.lastLogoutAt ? formatDateTime(cust.lastLogoutAt) : "—"}
-          </p>
-          <div className="flex items-center sm:justify-end">
-            <button
-              type="button"
-              onClick={() => setLogOpen((v) => !v)}
-              className="inline-flex cursor-pointer items-center gap-1 font-bold text-sky-600 hover:underline dark:text-sky-400"
-            >
-              <span>{logOpen ? "Hide Log" : `View Log (${logs.length})`}</span>
-              {logOpen ? (
-                <ChevronUp className="h-3 w-3" />
-              ) : (
-                <ChevronDown className="h-3 w-3" />
-              )}
-            </button>
-          </div>
-        </div>
-
-        {logOpen && (
-          <div className="mt-2 max-h-36 space-y-1 overflow-y-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-strong)] p-2 [scrollbar-width:thin]">
-            {logs.length === 0 ? (
-              <p className="text-[10px] text-[var(--text-muted)]">
-                No individual login/logout events recorded yet.
-              </p>
-            ) : (
-              logs.map((entry, idx) => (
-                <div
-                  key={`${entry.event}-${entry.timestamp}-${idx}`}
-                  className="flex items-center justify-between gap-2 text-[10px]"
-                >
-                  <span
-                    className={`inline-flex items-center gap-1 font-bold uppercase ${
-                      entry.event === "login"
-                        ? "text-emerald-500"
-                        : "text-[var(--text-muted)]"
-                    }`}
-                  >
-                    <span
-                      className={`h-1.5 w-1.5 rounded-full ${
-                        entry.event === "login" ? "bg-emerald-500" : "bg-slate-400"
-                      }`}
-                    />
-                    {entry.event === "login" ? "Login" : "Logout"}
-                  </span>
-                  <span className="font-mono text-[var(--text-secondary)]">
-                    {formatDateTime(entry.timestamp)}
-                  </span>
-                </div>
-              ))
-            )}
-          </div>
         )}
       </div>
 
-      {/* Activity & Remove Row */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1 text-[10px] font-bold">
-          <span title="Total Logins" className="rounded bg-sky-500/12 px-1.5 py-0.5 font-mono text-sky-500">
-            In {cust.totalLogins ?? 0}
+      {/* Row 3: Compact inline TIMING strip with merged Docs badge & Remove button */}
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/70 px-2 py-1 text-[11px] leading-tight">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[var(--text-secondary)]">
+          <span>
+            <span className="font-semibold text-[var(--text-muted)]">Joined:</span>{" "}
+            {formatCompactDate(cust.account.createdAt)}
           </span>
-          <span title="Total Logouts" className="rounded bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[var(--text-secondary)]">
-            Out {cust.totalLogouts ?? 0}
+          <span aria-hidden="true" className="text-[var(--text-muted)]">
+            •
           </span>
-          <span title="Works Uploaded" className="rounded bg-purple-500/12 px-1.5 py-0.5 font-mono text-purple-500">
-            Docs {worksCount}
+          <span>
+            <span className="font-semibold text-[var(--text-muted)]">In:</span>{" "}
+            <span className="font-mono font-bold text-sky-600 dark:text-sky-400">
+              {totalLogins}
+            </span>
+            {cust.lastLoginAt && (
+              <span className="text-[var(--text-muted)]">
+                {" "}
+                (Latest: {formatCompactTime(cust.lastLoginAt)})
+              </span>
+            )}
           </span>
+          <span aria-hidden="true" className="text-[var(--text-muted)]">
+            •
+          </span>
+          <span>
+            <span className="font-semibold text-[var(--text-muted)]">Out:</span>{" "}
+            <span className="font-mono font-bold text-[var(--text-primary)]">
+              {totalLogouts}
+            </span>
+            {cust.lastLogoutAt && (
+              <span className="text-[var(--text-muted)]">
+                {" "}
+                (Latest: {formatCompactTime(cust.lastLogoutAt)})
+              </span>
+            )}
+          </span>
+          <span aria-hidden="true" className="text-[var(--text-muted)]">
+            •
+          </span>
+          <button
+            type="button"
+            onClick={() => setLogOpen((v) => !v)}
+            className="inline-flex cursor-pointer items-center gap-0.5 font-bold text-sky-600 hover:underline dark:text-sky-400"
+          >
+            <span>{logOpen ? "Hide Log" : "View Log"}</span>
+            {logOpen ? (
+              <ChevronUp className="h-3 w-3" />
+            ) : (
+              <ChevronDown className="h-3 w-3" />
+            )}
+          </button>
         </div>
 
-        <button
-          type="button"
-          onClick={onRemove}
-          className="inline-flex h-7 items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 text-[10px] font-bold text-rose-500 transition hover:bg-rose-500/20"
-        >
-          <Trash2 className="h-3 w-3" />
-          <span>Remove</span>
-        </button>
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
+          <span
+            title="Works Uploaded"
+            className="rounded bg-purple-500/12 px-1.5 py-0.5 font-mono text-[10px] font-bold text-purple-500"
+          >
+            Docs {worksCount}
+          </span>
+          <button
+            type="button"
+            onClick={onRemove}
+            className="inline-flex h-5 cursor-pointer items-center gap-1 rounded border border-rose-500/30 bg-rose-500/10 px-1.5 text-[10px] font-bold text-rose-500 transition hover:bg-rose-500 hover:text-white"
+            title="Revoke active session and remove customer"
+          >
+            <Trash2 className="h-2.5 w-2.5" />
+            <span>Remove</span>
+          </button>
+        </div>
       </div>
+
+      {/* Expandable Activity Log (only shown when explicitly toggled) */}
+      {logOpen && (
+        <div className="max-h-36 space-y-0.5 overflow-y-auto rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-strong)] px-2 py-1.5 [scrollbar-width:thin]">
+          {logs.length === 0 ? (
+            <p className="text-[10px] text-[var(--text-muted)]">
+              No individual login/logout events recorded yet.
+            </p>
+          ) : (
+            logs.map((entry, idx) => (
+              <div
+                key={`${entry.event}-${entry.timestamp}-${idx}`}
+                className="flex items-center justify-between gap-2 text-[10px]"
+              >
+                <span
+                  className={`inline-flex items-center gap-1 font-bold uppercase ${
+                    entry.event === "login"
+                      ? "text-emerald-500"
+                      : "text-[var(--text-muted)]"
+                  }`}
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      entry.event === "login" ? "bg-emerald-500" : "bg-slate-400"
+                    }`}
+                  />
+                  {entry.event === "login" ? "Login" : "Logout"}
+                </span>
+                <span className="font-mono text-[var(--text-secondary)]">
+                  {formatDateTime(entry.timestamp)}
+                </span>
+              </div>
+            ))
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -1687,13 +1760,13 @@ function CustomerAvatar({
         alt={`${name} profile photo`}
         referrerPolicy="no-referrer"
         onError={() => setImgFailed(true)}
-        className="h-9 w-9 shrink-0 rounded-xl border border-emerald-400/60 object-cover shadow-xs"
+        className="h-8 w-8 shrink-0 rounded-lg border border-emerald-400/60 object-cover shadow-xs"
       />
     );
   }
 
   return (
-    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[11px] font-bold text-[var(--text-muted)]">
+    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[10px] font-bold text-[var(--text-muted)]">
       {initials}
     </span>
   );
