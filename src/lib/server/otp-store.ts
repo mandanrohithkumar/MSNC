@@ -12,6 +12,7 @@ import {
 } from "./auth-config";
 
 const DATA_DIR = path.join(process.cwd(), ".data");
+const TMP_ORDERS_PATH = path.join("/tmp", "msn-payment-orders.json");
 const CHALLENGES_PATH = path.join(DATA_DIR, "otp-challenges.json");
 const ORDERS_PATH = path.join(DATA_DIR, "payment-orders.json");
 
@@ -36,6 +37,17 @@ export interface SendRateBucket {
   lastSentAt: number;
 }
 
+export type PaymentOrderStatus = "Pending" | "Paid" | "Failed" | "Cancelled" | "Expired";
+
+export type PaymentOrderMethod =
+  | "UPI"
+  | "UPI QR"
+  | "UPI ID"
+  | "Net Banking"
+  | "Debit/Credit Card"
+  | "Web Payments"
+  | "Cashfree";
+
 export interface PaymentOrder {
   orderId: string;
   phone: string;
@@ -43,14 +55,19 @@ export interface PaymentOrder {
   currency: "INR";
   merchantVpa: string;
   merchantName: string;
-  status: "Pending" | "Paid";
+  status: PaymentOrderStatus;
   createdAt: string;
   expiresAt: string;
-  paymentMethod?: "UPI QR" | "UPI ID" | "Web Payments";
+  applicationId?: string;
+  serviceTitle?: string;
+  gatewayMode?: "cashfree" | "upi_direct";
+  cashfreePaymentSessionId?: string;
+  paymentMethod?: PaymentOrderMethod;
   upiId?: string;
   utrNumber?: string;
   transactionId?: string;
   paidAt?: string;
+  failureReason?: string;
 }
 
 export interface WhatsAppAuthCookiePayload {
@@ -126,7 +143,20 @@ function getRuntime(): GlobalAuthRuntime {
         }
       }
     } catch {
-      // ignore missing file
+      // fallback to /tmp on Vercel serverless
+      try {
+        const raw = readFileSync(TMP_ORDERS_PATH, "utf8");
+        const list = JSON.parse(raw) as PaymentOrder[];
+        if (Array.isArray(list)) {
+          for (const o of list) {
+            if (o && o.orderId) {
+              rt.orders.set(o.orderId, o);
+            }
+          }
+        }
+      } catch {
+        // ignore missing file
+      }
     }
   }
   return rt;
@@ -159,7 +189,20 @@ function flushChallenges(): void {
 
 function flushOrders(): void {
   const rt = getRuntime();
-  persistJson(ORDERS_PATH, Array.from(rt.orders!.values()));
+  const payload = Array.from(rt.orders!.values());
+  try {
+    mkdirSync(DATA_DIR, { recursive: true });
+    const tmp = `${ORDERS_PATH}.${process.pid}.${Date.now()}.tmp`;
+    writeFileSync(tmp, JSON.stringify(payload, null, 2), "utf8");
+    renameSync(tmp, ORDERS_PATH);
+  } catch {
+    // Vercel serverless filesystem is read-only outside /tmp
+    try {
+      writeFileSync(TMP_ORDERS_PATH, JSON.stringify(payload), "utf8");
+    } catch {
+      // keep in-memory map active
+    }
+  }
 }
 
 function getSecret(): string {
@@ -234,6 +277,7 @@ export function recordOtpSent(phone: string): void {
 
 export const OTP_COOKIE_NAME = "msn_wa_otp";
 export const ORDER_COOKIE_NAME = "msn_wa_order";
+export const SERVICE_ORDER_COOKIE_NAME = "msn_svc_order";
 
 export function signChallengeCookie(challenge: OtpChallenge): string {
   const encoded = Buffer.from(JSON.stringify(challenge), "utf8").toString("base64url");
@@ -432,10 +476,17 @@ export function createPaymentOrder(input: {
   amountInr: number;
   merchantVpa: string;
   merchantName: string;
+  applicationId?: string;
+  serviceTitle?: string;
+  gatewayMode?: "cashfree" | "upi_direct";
+  orderIdOverride?: string;
+  cashfreePaymentSessionId?: string;
 }): PaymentOrder {
   const rt = getRuntime();
   const now = Date.now();
-  const orderId = `ORD-${new Date(now).getFullYear()}-${randomBytes(4).toString("hex").toUpperCase()}`;
+  const orderId =
+    input.orderIdOverride?.trim() ||
+    `ORD-${new Date(now).getFullYear()}-${randomBytes(4).toString("hex").toUpperCase()}`;
   const order: PaymentOrder = {
     orderId,
     phone: input.phone,
@@ -446,6 +497,10 @@ export function createPaymentOrder(input: {
     status: "Pending",
     createdAt: new Date(now).toISOString(),
     expiresAt: new Date(now + PAYMENT_ORDER_EXPIRY_SECONDS * 1000).toISOString(),
+    applicationId: input.applicationId,
+    serviceTitle: input.serviceTitle,
+    gatewayMode: input.gatewayMode ?? "upi_direct",
+    cashfreePaymentSessionId: input.cashfreePaymentSessionId,
   };
   rt.orders!.set(orderId, order);
   flushOrders();
@@ -457,10 +512,44 @@ export function getPaymentOrder(orderId: string): PaymentOrder | null {
   return rt.orders!.get(orderId) ?? null;
 }
 
+export function updatePaymentOrderStatus(input: {
+  orderId: string;
+  status: PaymentOrderStatus;
+  paymentMethod?: PaymentOrderMethod;
+  upiId?: string;
+  utrNumber?: string;
+  transactionId?: string;
+  paidAt?: string;
+  failureReason?: string;
+  fallbackOrder?: PaymentOrder | null;
+}): PaymentOrder | null {
+  const rt = getRuntime();
+  let order = rt.orders!.get(input.orderId);
+  if (!order && input.fallbackOrder && input.fallbackOrder.orderId === input.orderId) {
+    order = input.fallbackOrder;
+    rt.orders!.set(order.orderId, order);
+  }
+  if (!order) return null;
+
+  const updated: PaymentOrder = {
+    ...order,
+    status: input.status,
+    paymentMethod: input.paymentMethod ?? order.paymentMethod,
+    upiId: input.upiId ?? order.upiId,
+    utrNumber: input.utrNumber ?? order.utrNumber,
+    transactionId: input.transactionId ?? order.transactionId,
+    paidAt: input.paidAt ?? order.paidAt,
+    failureReason: input.failureReason,
+  };
+  rt.orders!.set(updated.orderId, updated);
+  flushOrders();
+  return updated;
+}
+
 export function markPaymentOrderPaid(input: {
   orderId: string;
   phone: string;
-  paymentMethod: "UPI QR" | "UPI ID" | "Web Payments";
+  paymentMethod: PaymentOrderMethod;
   upiId?: string;
   utrNumber?: string;
   fallbackOrder?: PaymentOrder | null;

@@ -184,10 +184,22 @@ export function Navbar({
 
   if (!user) return null;
 
-  const tabs: Array<{ id: CustomerTab; label: string }> = [
-    { id: "meeseva", label: state.language === "en" ? "Meeseva" : t.navMeeseva },
-    { id: "online", label: state.language === "en" ? "online works" : t.navOnline },
-    { id: "locker", label: state.language === "en" ? "documents" : t.navLocker },
+  const tabs: Array<{ id: CustomerTab; label: string; mobileLabel: string }> = [
+    {
+      id: "meeseva",
+      label: state.language === "en" ? "Meeseva" : t.navMeeseva,
+      mobileLabel: state.language === "en" ? "MeeSeva" : t.navMeeseva,
+    },
+    {
+      id: "online",
+      label: state.language === "en" ? "online works" : t.navOnline,
+      mobileLabel: state.language === "en" ? "Online" : t.navOnline,
+    },
+    {
+      id: "locker",
+      label: state.language === "en" ? "documents" : t.navLocker,
+      mobileLabel: state.language === "en" ? "Documents" : t.navLocker,
+    },
   ];
 
   const effectiveView: UserRole =
@@ -209,10 +221,10 @@ export function Navbar({
   const isOwnerSession = user.role === "owner";
   const canSeeRoleSwitcher = user.role === "owner" || user.role === "admin";
 
-  const ownerTabs: Array<{ id: OwnerNavSection; label: string }> = [
-    { id: "meeseva", label: "MeeSeva" },
-    { id: "online", label: "Online Works" },
-    { id: "documents", label: "Documents" },
+  const ownerTabs: Array<{ id: OwnerNavSection; label: string; mobileLabel: string }> = [
+    { id: "meeseva", label: "MeeSeva", mobileLabel: "MeeSeva" },
+    { id: "online", label: "Online Works", mobileLabel: "Online" },
+    { id: "documents", label: "Documents", mobileLabel: "Documents" },
   ];
 
   const isInlineSearchOpen = (effectiveView === "customer" || effectiveView === "owner") && searchExpanded;
@@ -329,7 +341,7 @@ export function Navbar({
         onMouseEnter={() => setBarHovered(true)}
         onMouseMove={handleBarMouseMove}
         onMouseLeave={handleBarMouseLeave}
-        className={`floating-pill-nav mx-auto flex w-fit items-center gap-1.5 rounded-full px-2.5 py-1.5 transition-all duration-200 sm:gap-2 sm:px-3 sm:py-1.5 ${isInlineSearchOpen ? "max-w-lg" : "max-w-full"
+        className={`floating-pill-nav mobile-dynamic-nav mx-auto flex w-fit items-center gap-1.5 rounded-full px-2.5 py-1.5 transition-all duration-200 sm:gap-2 sm:px-3 sm:py-1.5 ${isInlineSearchOpen ? "max-w-lg" : "max-w-full"
           }`}
       >
         {/* Clipped glass sheen + sliding spotlight pill layer (keeps dropdown unclipped) */}
@@ -357,7 +369,7 @@ export function Navbar({
               if (effectiveView === "customer") onSelectCustomerTab("meeseva");
               if (effectiveView === "owner") onSelectOwnerSection?.("all");
             }}
-            className="group relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white p-0.5 shadow-sm ring-1 ring-slate-200/80 transition-transform duration-150 hover:scale-[1.04] focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 dark:ring-white/25"
+            className="mobile-nav-icon-btn group relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white p-0.5 shadow-sm ring-1 ring-slate-200/80 transition-transform duration-150 hover:scale-[1.04] focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 dark:ring-white/25"
             aria-label={CENTER_SUPPORT.brandName}
             title={`${CENTER_SUPPORT.brandName} (${roleMeta.label})`}
           >
@@ -369,7 +381,7 @@ export function Navbar({
             type="button"
             onMouseEnter={() => handleItemEnter("theme")}
             onClick={toggleTheme}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors duration-150 hover:text-[var(--text-primary)] active:scale-95"
+            className="mobile-nav-icon-btn flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors duration-150 hover:text-[var(--text-primary)] active:scale-95"
             aria-label={
               state.theme === "dark"
                 ? "Switch to Total White theme"
@@ -393,7 +405,7 @@ export function Navbar({
         <nav
           ref={searchBoxRef}
           aria-label="Primary navigation"
-          className={`relative z-10 flex min-w-0 items-center gap-1 transition-all duration-200 ${isInlineSearchOpen ? "" : "overflow-x-auto no-scrollbar"
+          className={`mobile-dynamic-nav-center relative z-10 flex min-w-0 items-center gap-1 transition-all duration-200 ${isInlineSearchOpen ? "" : "overflow-hidden sm:overflow-x-auto no-scrollbar"
             }`}
         >
           {effectiveView === "customer" || effectiveView === "owner" ? (
@@ -434,13 +446,13 @@ export function Navbar({
                 />
               </div>
             ) : (
-              <div className="flex min-w-0 items-center gap-1">
+              <div className="mobile-dynamic-nav-group flex min-w-0 flex-1 items-center gap-1">
                 <button
                   ref={registerNavItem("search")}
                   type="button"
                   onMouseEnter={() => handleItemEnter("search")}
                   onClick={() => setSearchExpanded(true)}
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--text-muted)] transition-colors duration-150 hover:text-[var(--text-primary)] active:scale-95"
+                  className="mobile-nav-icon-btn flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--text-muted)] transition-colors duration-150 hover:text-[var(--text-primary)] active:scale-95"
                   aria-label="Open search"
                   title="Search services, applications, or documents"
                 >
@@ -464,12 +476,13 @@ export function Navbar({
                         onMouseEnter={() => handleItemEnter(key)}
                         onClick={() => onSelectCustomerTab(tab.id)}
                         aria-current={active ? "page" : undefined}
-                        className={`inline-flex min-h-[34px] shrink-0 items-center whitespace-nowrap rounded-full px-3 py-1.5 text-[13px] font-semibold transition-all duration-200 ease-out active:scale-[0.97] sm:px-3.5 ${active
+                        className={`mobile-nav-tab inline-flex min-h-[34px] shrink-0 items-center justify-center whitespace-nowrap rounded-full px-3 py-1.5 text-[13px] font-semibold transition-all duration-200 ease-out active:scale-[0.97] sm:px-3.5 ${active
                           ? "pill-nav-active shadow-sm"
                           : "border border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                           }`}
                       >
-                        {tab.label}
+                        <span className="truncate sm:hidden">{tab.mobileLabel}</span>
+                        <span className="hidden sm:inline">{tab.label}</span>
                       </button>
                     );
                   })
@@ -486,12 +499,13 @@ export function Navbar({
                           onSelectOwnerSection?.(ownerSection === tab.id && tab.id !== "documents" ? "all" : tab.id)
                         }
                         aria-current={active ? "page" : undefined}
-                        className={`inline-flex min-h-[34px] shrink-0 items-center whitespace-nowrap rounded-full px-3 py-1.5 text-[13px] font-semibold transition-all duration-200 ease-out active:scale-[0.97] sm:px-3.5 ${active
+                        className={`mobile-nav-tab inline-flex min-h-[34px] shrink-0 items-center justify-center whitespace-nowrap rounded-full px-3 py-1.5 text-[13px] font-semibold transition-all duration-200 ease-out active:scale-[0.97] sm:px-3.5 ${active
                           ? "pill-nav-active shadow-sm"
                           : "border border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                           }`}
                       >
-                        {tab.label}
+                        <span className="truncate sm:hidden">{tab.mobileLabel}</span>
+                        <span className="hidden sm:inline">{tab.label}</span>
                       </button>
                     );
                   })}
@@ -517,7 +531,7 @@ export function Navbar({
             type="button"
             onMouseEnter={() => handleItemEnter("menu")}
             onClick={() => setMenuOpen((v) => !v)}
-            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors duration-150 active:scale-95 ${menuOpen
+            className={`mobile-nav-icon-btn flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors duration-150 active:scale-95 ${menuOpen
               ? "bg-[var(--bg-elevated)] text-[var(--text-primary)]"
               : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}

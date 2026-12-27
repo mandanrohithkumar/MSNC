@@ -115,7 +115,12 @@ export async function POST(request: Request) {
       orderId: order.orderId,
       transactionId,
       amountInr: order.amountInr,
-      paymentMethod: order.paymentMethod ?? METHOD_LABEL[rawMethod],
+      paymentMethod:
+        order.paymentMethod === "UPI QR" ||
+        order.paymentMethod === "UPI ID" ||
+        order.paymentMethod === "Web Payments"
+          ? order.paymentMethod
+          : METHOD_LABEL[rawMethod],
       upiId: order.upiId,
       utrNumber: order.utrNumber,
       paidAt,

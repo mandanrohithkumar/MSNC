@@ -1276,6 +1276,66 @@ body:has(.ration-print-host) .msn-starfield-layer {
   }
 }
 
+/* ─────────────────── Mobile Dynamic Navigation Bar (<= 640px): Zero Horizontal Scroll ─────────────────── */
+@media (max-width: 640px) {
+  .fixed-top-navbar {
+    padding-left: max(6px, env(safe-area-inset-left));
+    padding-right: max(6px, env(safe-area-inset-right));
+  }
+
+  .mobile-dynamic-nav {
+    display: flex !important;
+    justify-content: space-between !important;
+    align-items: center !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    gap: 3px !important;
+    padding: 4px 6px !important;
+  }
+
+  .mobile-dynamic-nav-center {
+    flex: 1 1 0% !important;
+    min-width: 0 !important;
+    overflow: hidden !important;
+  }
+
+  .mobile-dynamic-nav-group {
+    display: flex !important;
+    flex: 1 1 0% !important;
+    min-width: 0 !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 2px !important;
+    overflow: hidden !important;
+  }
+
+  .mobile-nav-icon-btn {
+    width: 30px !important;
+    height: 30px !important;
+    min-width: 30px !important;
+    min-height: 30px !important;
+    padding: 2px !important;
+  }
+
+  .mobile-nav-icon-btn svg {
+    width: 15px !important;
+    height: 15px !important;
+  }
+
+  .mobile-nav-tab {
+    flex: 1 1 0% !important;
+    min-width: 0 !important;
+    min-height: 30px !important;
+    padding: 4px 5px !important;
+    font-size: 11px !important;
+    line-height: 1.1 !important;
+    white-space: nowrap !important;
+    text-align: center !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+  }
+}
+
 /* ─────────────────── Service App Shell Defaults (Desktop >= 1025px unchanged) ─────────────────── */
 .service-header-compact,
 .mobile-swipe-hint {
@@ -1588,6 +1648,25 @@ body:has(.ration-print-host) .msn-starfield-layer {
     padding-left: max(20px, env(safe-area-inset-left));
     padding-right: max(20px, env(safe-area-inset-right));
   }
+}
+
+@keyframes paymentCheckPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.1);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.payment-check-pop {
+  animation: paymentCheckPop 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 /* ─────────────────── Mobile Only (<= 768px): Direct UPI Buttons ─────────────────── */
