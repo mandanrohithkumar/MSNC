@@ -138,12 +138,14 @@ export function ServiceApplicationView({
   const tabsStripRef = useRef<HTMLDivElement | null>(null);
   const formRootRef = useRef<HTMLFormElement | null>(null);
   const swipeRafRef = useRef<number | null>(null);
+  const touchStartRef = useRef<{ x: number; y: number; scrollLeft: number } | null>(null);
   const [activeMobilePanel, setActiveMobilePanel] = useState<0 | 1>(0);
   const [hasSwiped, setHasSwiped] = useState(false);
 
   const scrollToMobilePanel = (index: 0 | 1) => {
     setActiveMobilePanel(index);
     setHasSwiped(true);
+    tabsStripRef.current?.style.setProperty("--swipe-progress", String(index));
     const el = panelsScrollRef.current;
     if (!el) return;
     el.scrollTo({ left: index * el.clientWidth, behavior: "smooth" });
@@ -159,12 +161,38 @@ export function ServiceApplicationView({
     swipeRafRef.current = requestAnimationFrame(() => {
       const ratio = Math.min(1, Math.max(0, el.scrollLeft / maxScroll));
       tabsStripRef.current?.style.setProperty("--swipe-progress", ratio.toFixed(4));
-      const nextIdx: 0 | 1 = ratio >= 0.5 ? 1 : 0;
+      const nextIdx = Math.min(1, Math.max(0, Math.round(el.scrollLeft / el.clientWidth))) as 0 | 1;
       setActiveMobilePanel((prev) => (prev === nextIdx ? prev : nextIdx));
-      if (el.scrollLeft > 24) {
+      if (el.scrollLeft > 20) {
         setHasSwiped(true);
       }
     });
+  };
+
+  // Safe touch fallback: only triggers if a clear horizontal swipe occurred without native scrollLeft moving
+  const handlePanelsTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    const el = panelsScrollRef.current;
+    const touch = e.touches[0];
+    if (!el || !touch || !window.matchMedia("(max-width: 1024px)").matches) {
+      touchStartRef.current = null;
+      return;
+    }
+    touchStartRef.current = { x: touch.clientX, y: touch.clientY, scrollLeft: el.scrollLeft };
+  };
+
+  const handlePanelsTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    const el = panelsScrollRef.current;
+    const start = touchStartRef.current;
+    const touch = e.changedTouches[0];
+    touchStartRef.current = null;
+    if (!el || !start || !touch) return;
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    const movedNatively = Math.abs(el.scrollLeft - start.scrollLeft);
+    if (movedNatively >= 8) return;
+    if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      scrollToMobilePanel(dx < 0 ? 1 : 0);
+    }
   };
 
   useEffect(() => {
@@ -2640,6 +2668,8 @@ export function ServiceApplicationView({
         <div
           ref={panelsScrollRef}
           onScroll={handlePanelsScroll}
+          onTouchStart={handlePanelsTouchStart}
+          onTouchEnd={handlePanelsTouchEnd}
           className="service-panels-container grid grid-cols-1 gap-6 lg:grid-cols-12"
         >
         {/* LEFT CARD / PANEL 1: Required Documents */}
