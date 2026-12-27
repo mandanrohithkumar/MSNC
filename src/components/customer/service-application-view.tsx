@@ -135,10 +135,15 @@ export function ServiceApplicationView({
   const { state, submitApplication, pushToast, isGuest, promptGuestSignIn } = usePortal();
   const user = state.currentUser;
   const panelsScrollRef = useRef<HTMLDivElement | null>(null);
+  const tabsStripRef = useRef<HTMLDivElement | null>(null);
+  const formRootRef = useRef<HTMLFormElement | null>(null);
+  const swipeRafRef = useRef<number | null>(null);
   const [activeMobilePanel, setActiveMobilePanel] = useState<0 | 1>(0);
+  const [hasSwiped, setHasSwiped] = useState(false);
 
   const scrollToMobilePanel = (index: 0 | 1) => {
     setActiveMobilePanel(index);
+    setHasSwiped(true);
     const el = panelsScrollRef.current;
     if (!el) return;
     el.scrollTo({ left: index * el.clientWidth, behavior: "smooth" });
@@ -147,11 +152,28 @@ export function ServiceApplicationView({
   const handlePanelsScroll = () => {
     const el = panelsScrollRef.current;
     if (!el || el.clientWidth <= 0) return;
-    const nextIdx: 0 | 1 = el.scrollLeft >= el.clientWidth * 0.45 ? 1 : 0;
-    if (nextIdx !== activeMobilePanel) {
-      setActiveMobilePanel(nextIdx);
+    const maxScroll = Math.max(1, el.scrollWidth - el.clientWidth);
+    if (swipeRafRef.current !== null) {
+      cancelAnimationFrame(swipeRafRef.current);
     }
+    swipeRafRef.current = requestAnimationFrame(() => {
+      const ratio = Math.min(1, Math.max(0, el.scrollLeft / maxScroll));
+      tabsStripRef.current?.style.setProperty("--swipe-progress", ratio.toFixed(4));
+      const nextIdx: 0 | 1 = ratio >= 0.5 ? 1 : 0;
+      setActiveMobilePanel((prev) => (prev === nextIdx ? prev : nextIdx));
+      if (el.scrollLeft > 24) {
+        setHasSwiped(true);
+      }
+    });
   };
+
+  useEffect(() => {
+    return () => {
+      if (swipeRafRef.current !== null) {
+        cancelAnimationFrame(swipeRafRef.current);
+      }
+    };
+  }, []);
 
   const submitOrPrompt = (input: Parameters<typeof submitApplication>[0]) => {
     if (isGuest) {
@@ -507,6 +529,62 @@ export function ServiceApplicationView({
   const [notes, setNotes] = useState("");
   const [error, setError] = useState("");
   const [submitted, setSubmitted] = useState<ApplicationRecord | null>(null);
+
+  // Lock outer viewport scrolling & track visualViewport height on phones/tablets (<= 1024px)
+  useEffect(() => {
+    if (submitted) return;
+    const mq = window.matchMedia("(max-width: 1024px)");
+
+    const updateViewportHeight = () => {
+      const rootEl = formRootRef.current;
+      if (!rootEl) return;
+      if (!mq.matches) {
+        rootEl.style.removeProperty("--service-vvh");
+        return;
+      }
+      const vv = window.visualViewport;
+      if (vv) {
+        rootEl.style.setProperty("--service-vvh", `${Math.round(vv.height)}px`);
+      } else {
+        rootEl.style.removeProperty("--service-vvh");
+      }
+    };
+
+    const syncScrollLock = () => {
+      const htmlEl = document.documentElement;
+      const bodyEl = document.body;
+      if (mq.matches) {
+        htmlEl.dataset.serviceAppOpen = "true";
+        htmlEl.style.overflow = "hidden";
+        bodyEl.style.overflow = "hidden";
+        bodyEl.style.overscrollBehavior = "none";
+      } else {
+        delete htmlEl.dataset.serviceAppOpen;
+        htmlEl.style.overflow = "";
+        bodyEl.style.overflow = "";
+        bodyEl.style.overscrollBehavior = "";
+      }
+      updateViewportHeight();
+    };
+
+    syncScrollLock();
+    const vv = window.visualViewport;
+    mq.addEventListener("change", syncScrollLock);
+    window.addEventListener("resize", updateViewportHeight);
+    vv?.addEventListener("resize", updateViewportHeight);
+    vv?.addEventListener("scroll", updateViewportHeight);
+
+    return () => {
+      delete document.documentElement.dataset.serviceAppOpen;
+      document.documentElement.style.overflow = "";
+      document.body.style.overflow = "";
+      document.body.style.overscrollBehavior = "";
+      mq.removeEventListener("change", syncScrollLock);
+      window.removeEventListener("resize", updateViewportHeight);
+      vv?.removeEventListener("resize", updateViewportHeight);
+      vv?.removeEventListener("scroll", updateViewportHeight);
+    };
+  }, [submitted]);
 
   // Initialize per-service dynamic fields & scroll top smoothly
   useEffect(() => {
@@ -1260,26 +1338,32 @@ export function ServiceApplicationView({
     setError("");
     if (!fullName.trim()) {
       setError("Please enter the applicant's Full Name.");
+      scrollToMobilePanel(1);
       return;
     }
     if (!isPhoneValid) {
       setError("Please enter a valid 10-digit Phone Number (starting with 6–9).");
+      scrollToMobilePanel(1);
       return;
     }
     if (aadhaarDigits.length !== 12) {
       setError("Please enter a valid 12-digit Aadhaar Number.");
+      scrollToMobilePanel(1);
       return;
     }
     if (!email.trim()) {
       setError("Please enter a valid Email ID.");
+      scrollToMobilePanel(1);
       return;
     }
     if (pinCode.replace(/\D/g, "").length !== 6) {
       setError("Please enter a valid 6-digit PIN Code.");
+      scrollToMobilePanel(1);
       return;
     }
     if (!street.trim()) {
       setError("Please enter Colony / Street / House No.");
+      scrollToMobilePanel(1);
       return;
     }
 
@@ -2424,72 +2508,140 @@ export function ServiceApplicationView({
 
   return (
     <form
+      ref={formRootRef}
+      noValidate
       onSubmit={handleSubmit}
-      className="service-form-mobile-pad mx-auto w-full max-w-6xl space-y-6 animate-fade-up"
+      className="service-app-fullscreen service-form-mobile-pad mx-auto w-full max-w-6xl space-y-6 animate-fade-up"
     >
-      {/* Top Header & Back Button */}
-      <div className="relative flex flex-col items-start gap-4 sm:items-center">
-        <button
-          type="button"
-          onClick={onBack}
-          className="back-pill-btn group sm:absolute sm:top-1 sm:left-0"
-        >
-          <ArrowLeft className="h-4 w-4 transition-transform duration-150 group-hover:-translate-x-0.5" />
-          Back
-        </button>
+      {/* Top Header (Desktop full header / Mobile & Tablet locked compact 2-row header) */}
+      <div className="service-app-header">
+        {/* Desktop Header (>= 1025px — unchanged) */}
+        <div className="service-header-desktop relative flex flex-col items-start gap-4 sm:items-center">
+          <button
+            type="button"
+            onClick={onBack}
+            className="back-pill-btn group sm:absolute sm:top-1 sm:left-0"
+          >
+            <ArrowLeft className="h-4 w-4 transition-transform duration-150 group-hover:-translate-x-0.5" />
+            Back
+          </button>
 
-        <div className="mx-auto w-full max-w-2xl text-center">
-          <div className="inline-flex flex-wrap items-center justify-center gap-3">
+          <div className="mx-auto w-full max-w-2xl text-center">
+            <div className="inline-flex flex-wrap items-center justify-center gap-3">
+              <span
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl"
+                style={{ background: iconBg }}
+              >
+                {service.group === "meeseva" ? (
+                  <MeesevaVectorIcon id={service.id} />
+                ) : (
+                  <DynamicIcon name={service.iconName} className="h-5 w-5 text-sky-500" />
+                )}
+              </span>
+              <h2 className="text-2xl font-extrabold tracking-tight text-[var(--text-primary)] sm:text-3xl">
+                {service.title} Application
+              </h2>
+            </div>
+            <p className="mx-auto mt-2 max-w-xl text-sm text-[var(--text-muted)]">
+              Complete the required verified documents and citizen information below
+            </p>
+          </div>
+        </div>
+
+        {/* Mobile & Tablet Locked Header (<= 1024px) */}
+        <div className="service-header-compact no-print">
+          {/* Row 1: Compact Back Button + Single-line Truncated Service Name */}
+          <div className="flex min-w-0 items-center gap-2.5 px-3.5 py-2.5 md:px-5">
+            <button
+              type="button"
+              onClick={onBack}
+              aria-label="Back to services"
+              className="back-pill-btn !min-h-[38px] shrink-0 !gap-1.5 !px-3 !py-1.5 !text-xs font-bold"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              <span>Back</span>
+            </button>
             <span
-              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg"
               style={{ background: iconBg }}
             >
               {service.group === "meeseva" ? (
                 <MeesevaVectorIcon id={service.id} />
               ) : (
-                <DynamicIcon name={service.iconName} className="h-5 w-5 text-sky-500" />
+                <DynamicIcon name={service.iconName} className="h-4 w-4 text-sky-500" />
               )}
             </span>
-            <h2 className="text-2xl font-extrabold tracking-tight text-[var(--text-primary)] sm:text-3xl">
-              {service.title} Application
+            <h2
+              title={`${service.title} Application`}
+              className="min-w-0 flex-1 truncate whitespace-nowrap text-sm font-extrabold tracking-tight text-[var(--text-primary)] sm:text-base"
+            >
+              {service.title}
             </h2>
+            <span className="service-price-pill shrink-0 !px-2.5 !py-0.5 !text-xs">
+              ₹{service.price}
+            </span>
           </div>
-          <p className="mx-auto mt-2 max-w-xl text-sm text-[var(--text-muted)]">
-            Complete the required verified documents and citizen information below
-          </p>
+
+          {/* Row 2: Fixed Section Tab Strip (Documents | Application Info) with synced sliding underline */}
+          <div
+            ref={tabsStripRef}
+            className="mobile-panel-tabs-bar"
+            role="tablist"
+            aria-label="Application sections"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeMobilePanel === 0}
+              data-active={activeMobilePanel === 0 ? "true" : "false"}
+              onClick={() => scrollToMobilePanel(0)}
+              className="mobile-panel-tab"
+            >
+              Documents
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeMobilePanel === 1}
+              data-active={activeMobilePanel === 1 ? "true" : "false"}
+              onClick={() => scrollToMobilePanel(1)}
+              className="mobile-panel-tab"
+            >
+              Application Info
+            </button>
+            <span className="mobile-panel-underline" aria-hidden="true" />
+          </div>
         </div>
       </div>
 
-      {/* Mobile-Only Swipe Panel Indicator (hidden on desktop >= 769px) */}
-      <div className="mobile-panel-indicator no-print" role="tablist" aria-label="Application panels">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeMobilePanel === 0}
-          data-active={activeMobilePanel === 0 ? "true" : "false"}
-          onClick={() => scrollToMobilePanel(0)}
-          className="mobile-panel-tab"
+      {/* Middle Scrollable/Swipeable Box (locked remaining height on <= 1024px) */}
+      <div className="service-app-middle">
+        {/* Animated Swipe Hint Pill (fades out after first swipe / tab tap) */}
+        <div
+          className="mobile-swipe-hint no-print"
+          data-side={activeMobilePanel === 0 ? "right" : "left"}
+          data-hidden={hasSwiped ? "true" : "false"}
+          aria-hidden="true"
         >
-          Documents
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeMobilePanel === 1}
-          data-active={activeMobilePanel === 1 ? "true" : "false"}
-          onClick={() => scrollToMobilePanel(1)}
-          className="mobile-panel-tab"
-        >
-          Application Info
-        </button>
-      </div>
+          {activeMobilePanel === 0 ? (
+            <>
+              <span>Swipe Left</span>
+              <ArrowRight className="swipe-arrow-right h-3.5 w-3.5" />
+            </>
+          ) : (
+            <>
+              <ArrowLeft className="swipe-arrow-left h-3.5 w-3.5" />
+              <span>Swipe Right</span>
+            </>
+          )}
+        </div>
 
-      {/* Two-Column 50/50 Form Layout (desktop) / Horizontal Swipeable Two-Panel Layout (mobile <= 768px) */}
-      <div
-        ref={panelsScrollRef}
-        onScroll={handlePanelsScroll}
-        className="service-panels-container grid grid-cols-1 gap-6 lg:grid-cols-12"
-      >
+        {/* Two-Column 50/50 Form Layout (desktop) / Horizontal Swipeable Two-Panel Layout (<= 1024px) */}
+        <div
+          ref={panelsScrollRef}
+          onScroll={handlePanelsScroll}
+          className="service-panels-container grid grid-cols-1 gap-6 lg:grid-cols-12"
+        >
         {/* LEFT CARD / PANEL 1: Required Documents */}
         <section className="service-panel locker-section-card flex flex-col lg:col-span-6">
           <div className="flex items-center justify-between gap-3">
@@ -3745,12 +3897,15 @@ export function ServiceApplicationView({
             />
           )}
         </section>
+        </div>
       </div>
 
       {error && (
-        <p className="rounded-xl border border-rose-500/35 bg-rose-500/10 px-4 py-3 text-xs font-medium text-rose-500 sm:text-sm">
-          {error}
-        </p>
+        <div className="service-error-slot">
+          <p className="rounded-xl border border-rose-500/35 bg-rose-500/10 px-4 py-2.5 text-xs font-medium text-rose-500 sm:text-sm">
+            {error}
+          </p>
+        </div>
       )}
 
       {/* Bottom Action Bar: Cancel (Left) | Submit Application (Right) */}
