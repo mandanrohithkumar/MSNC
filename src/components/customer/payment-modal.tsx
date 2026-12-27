@@ -69,23 +69,44 @@ function normalizeCleanAmount(raw: number): number {
 
 const MemoizedQrBox = memo(function MemoizedQrBox({
   value,
-  loading,
+  isGenerating,
+  errorText,
+  onRetry,
 }: {
   value: string;
-  loading: boolean;
+  isGenerating: boolean;
+  errorText?: string;
+  onRetry?: () => void;
 }) {
   return (
     <div
       className="mx-auto flex items-center justify-center rounded-[12px] bg-white p-3 shadow-md"
       style={{ width: "220px", height: "220px", aspectRatio: "1 / 1" }}
     >
-      {loading || !value ? (
+      {value ? (
+        <QRCodeSVG value={value} size={196} level="M" includeMargin={false} />
+      ) : isGenerating ? (
         <div className="flex flex-col items-center justify-center gap-2 text-slate-400">
           <Loader2 className="h-7 w-7 animate-spin" />
-          <span className="text-[11px] font-medium">Generating QR...</span>
+          <span className="text-[11px] font-medium">Generating QR code...</span>
         </div>
       ) : (
-        <QRCodeSVG value={value} size={196} level="M" includeMargin={false} />
+        <div className="flex flex-col items-center justify-center gap-2 px-3 text-center text-slate-600">
+          <XCircle className="h-7 w-7 text-rose-500" />
+          <span className="text-[11px] leading-snug text-rose-600">
+            {errorText || "Could not load QR code."}
+          </span>
+          {onRetry && (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="mt-1 inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-1.5 text-[11px] font-bold text-white transition hover:bg-slate-700"
+            >
+              <RefreshCw className="h-3 w-3" />
+              Retry
+            </button>
+          )}
+        </div>
       )}
     </div>
   );
@@ -109,24 +130,29 @@ export function PaymentModal({
   const [cvv, setCvv] = useState("");
 
   const [order, setOrder] = useState<ActiveOrderState | null>(null);
-  const [orderLoading, setOrderLoading] = useState(false);
+  // Strictly decoupled states: initial order/QR creation vs background status polling
+  const [isGeneratingQR, setIsGeneratingQR] = useState(false);
   const [launchingGateway, setLaunchingGateway] = useState(false);
   const [phase, setPhase] = useState<PaymentPhase>("checkout");
   const [verifiedInfo, setVerifiedInfo] = useState<VerifiedPaymentInfo | null>(null);
   const [statusMessage, setStatusMessage] = useState("");
   const [error, setError] = useState("");
-  const [verifying, setVerifying] = useState(false);
+  const [isCheckingStatus, setIsCheckingStatus] = useState(false);
   const [copiedVpa, setCopiedVpa] = useState(false);
 
   const recordedTxnRef = useRef<TransactionRecord | null>(null);
   const qrContainerRef = useRef<HTMLDivElement | null>(null);
+  // One-shot guard: guarantees order & QR are generated strictly ONCE per modal open
+  const hasInitializedOrderRef = useRef<string | null>(null);
+  const applicationRef = useRef<ApplicationRecord | null>(application);
+  applicationRef.current = application;
 
   useEffect(() => {
     setIsTouchDevice(isMobileOrTabletDevice());
   }, []);
 
   const createOrderForApp = useCallback(async (app: ApplicationRecord) => {
-    setOrderLoading(true);
+    setIsGeneratingQR(true);
     setError("");
     setStatusMessage("");
     setPhase("checkout");
@@ -135,10 +161,13 @@ export function PaymentModal({
 
     const cleanAmount = normalizeCleanAmount(app.fee);
     if (cleanAmount <= 0) {
-      setOrderLoading(false);
+      setIsGeneratingQR(false);
       setError("Invalid payable amount for this service.");
       return;
     }
+
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 12000);
 
     try {
       const res = await fetch("/api/payments/service-order", {
@@ -153,6 +182,7 @@ export function PaymentModal({
           customerEmail: app.customerEmail,
         }),
         cache: "no-store",
+        signal: controller.signal,
       });
       const data = (await res.json()) as {
         ok?: boolean;
@@ -184,10 +214,16 @@ export function PaymentModal({
         cashfreeEnv: data.cashfreeEnv,
         cashfreePaymentSessionId: data.cashfreePaymentSessionId,
       });
-    } catch {
-      setError("Network error while creating payment order. Please try again.");
+    } catch (err) {
+      const isTimeout = err instanceof DOMException && err.name === "AbortError";
+      setError(
+        isTimeout
+          ? "Order creation timed out. Please tap Retry."
+          : "Network error while creating payment order. Please retry."
+      );
     } finally {
-      setOrderLoading(false);
+      window.clearTimeout(timeoutId);
+      setIsGeneratingQR(false);
     }
   }, []);
 
@@ -196,14 +232,15 @@ export function PaymentModal({
     (info: VerifiedPaymentInfo) => {
       setVerifiedInfo(info);
       setPhase("paid");
-      setVerifying(false);
+      setIsCheckingStatus(false);
       setLaunchingGateway(false);
       setError("");
       setStatusMessage("");
 
-      if (!recordedTxnRef.current && application) {
+      const currentApp = applicationRef.current;
+      if (!recordedTxnRef.current && currentApp) {
         const txn = recordPayment({
-          applicationId: application.id,
+          applicationId: currentApp.id,
           method: info.method,
           detail: info.detail,
         });
@@ -212,15 +249,15 @@ export function PaymentModal({
         }
       }
     },
-    [application, recordPayment]
+    [recordPayment]
   );
 
-  // Live backend status verification (GET /api/payments/status?orderId=...)
+  // Live backend status verification (never touches isGeneratingQR or clears qrPayload)
   const checkOrderStatus = useCallback(
     async (orderIdOverride?: string, manual = false) => {
       const targetOrderId = orderIdOverride ?? order?.orderId;
       if (!targetOrderId || phase === "paid") return;
-      if (manual) setVerifying(true);
+      if (manual) setIsCheckingStatus(true);
       try {
         const res = await fetch(
           `/api/payments/status?orderId=${encodeURIComponent(targetOrderId)}`,
@@ -250,7 +287,9 @@ export function PaymentModal({
           finalizePaidState({
             orderId: targetOrderId,
             transactionId: data.transactionId || `TXN-${targetOrderId}`,
-            amountInr: normalizeCleanAmount(data.amountInr ?? order?.amountInr ?? application?.fee ?? 0),
+            amountInr: normalizeCleanAmount(
+              data.amountInr ?? order?.amountInr ?? applicationRef.current?.fee ?? 0
+            ),
             method: resolvedMethod,
             detail: data.utrNumber
               ? `UPI Ref: ${data.utrNumber}`
@@ -271,45 +310,64 @@ export function PaymentModal({
           );
         }
       } catch {
-        // transient network error; keep polling
+        // transient network error; keep polling silently
       } finally {
-        if (manual) setVerifying(false);
+        if (manual) setIsCheckingStatus(false);
       }
     },
-    [order, phase, application?.fee, finalizePaidState]
+    [order, phase, finalizePaidState]
   );
 
-  // Resume verification if returning from a Cashfree redirect URL, else create a fresh order
+  const checkOrderStatusRef = useRef(checkOrderStatus);
+  checkOrderStatusRef.current = checkOrderStatus;
+
+  const activeAppId = application?.id ?? null;
+
+  // Strictly ONE order & QR generation per modal open — zero dependency on order / polling / checkOrderStatus
   useEffect(() => {
-    if (!application) {
+    if (!activeAppId) {
+      hasInitializedOrderRef.current = null;
       setOrder(null);
+      setIsGeneratingQR(false);
+      setIsCheckingStatus(false);
       setPhase("checkout");
       setVerifiedInfo(null);
       setError("");
+      setStatusMessage("");
       setUtrInput("");
       setUpiIdInput("");
       recordedTxnRef.current = null;
       return;
     }
 
+    const initKey = `${activeAppId}:${initialOrderId ?? "new"}`;
+    if (hasInitializedOrderRef.current === initKey) {
+      return;
+    }
+    hasInitializedOrderRef.current = initKey;
+
+    const currentApp = applicationRef.current;
+    if (!currentApp) return;
+
     if (initialOrderId) {
       setOrder({
         orderId: initialOrderId,
-        amountInr: normalizeCleanAmount(application.fee),
+        amountInr: normalizeCleanAmount(currentApp.fee),
         merchantVpa: CENTER_SUPPORT.upiId,
         merchantName: "MSN COMMUNICATIONS",
         qrPayload: "",
         gatewayMode: "cashfree",
         cashfreeConfigured: true,
       });
+      setIsGeneratingQR(false);
       setPhase("pending");
       setStatusMessage("Verifying payment status with Cashfree...");
-      void checkOrderStatus(initialOrderId, true);
+      void checkOrderStatusRef.current(initialOrderId, true);
       return;
     }
 
-    void createOrderForApp(application);
-  }, [application, initialOrderId, createOrderForApp, checkOrderStatus]);
+    void createOrderForApp(currentApp);
+  }, [activeAppId, initialOrderId, createOrderForApp]);
 
   // Real-time polling + visibilitychange check while pending
   useEffect(() => {
@@ -457,7 +515,7 @@ export function PaymentModal({
       detail = `Card ending •••• ${digits.slice(-4)}`;
     }
 
-    setVerifying(true);
+    setIsCheckingStatus(true);
     try {
       const res = await fetch("/api/payments/status", {
         method: "POST",
@@ -495,15 +553,20 @@ export function PaymentModal({
     } catch {
       setError("Network error while verifying payment. Please try again.");
     } finally {
-      setVerifying(false);
+      setIsCheckingStatus(false);
     }
   };
 
   const handleRetryPayment = () => {
+    hasInitializedOrderRef.current = null;
+    setOrder(null);
     setError("");
     setStatusMessage("");
     setUtrInput("");
-    void createOrderForApp(application);
+    if (application) {
+      hasInitializedOrderRef.current = `${application.id}:retry:${Date.now()}`;
+      void createOrderForApp(application);
+    }
   };
 
   const handleDoneAfterPayment = () => {
@@ -654,10 +717,10 @@ export function PaymentModal({
                 <button
                   type="button"
                   onClick={() => void checkOrderStatus(order?.orderId, true)}
-                  disabled={verifying}
+                  disabled={isCheckingStatus}
                   className="inline-flex h-7 items-center gap-1 rounded-lg border border-sky-500/30 bg-[var(--bg-surface-strong)] px-2.5 text-[11px] font-bold text-sky-600 dark:text-sky-300"
                 >
-                  <RefreshCw className={`h-3 w-3 ${verifying ? "animate-spin" : ""}`} />
+                  <RefreshCw className={`h-3 w-3 ${isCheckingStatus ? "animate-spin" : ""}`} />
                   Check Status
                 </button>
               </div>
@@ -677,7 +740,7 @@ export function PaymentModal({
               <button
                 type="button"
                 onClick={() => void handleLaunchCashfreeCheckout()}
-                disabled={launchingGateway || orderLoading}
+                disabled={launchingGateway || isGeneratingQR}
                 className="portal-btn-primary mt-2.5 w-full !py-2.5 text-sm font-bold"
               >
                 {launchingGateway ? (
@@ -696,7 +759,7 @@ export function PaymentModal({
           )}
 
           {/* Honest Notice When Cashfree Credentials Are Not Yet Added in Vercel */}
-          {!orderLoading && order && !isCashfreeLive && (
+          {!isGeneratingQR && order && !isCashfreeLive && (
             <div className="mb-4 flex items-start gap-2.5 rounded-2xl border border-amber-500/35 bg-amber-500/10 p-3 text-left text-[11px] text-amber-800 dark:text-amber-200">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
               <div>
@@ -790,7 +853,7 @@ export function PaymentModal({
                       <button
                         type="button"
                         onClick={() => void handleLaunchCashfreeCheckout()}
-                        disabled={launchingGateway || orderLoading}
+                        disabled={launchingGateway || isGeneratingQR}
                         className="portal-btn-primary w-full !py-2.5 text-sm font-bold"
                       >
                         {launchingGateway ? (
@@ -819,7 +882,12 @@ export function PaymentModal({
 
                 {/* Stable, memoized 220x220 QR Code (never regenerates/flickers during polling) */}
                 <div ref={qrContainerRef}>
-                  <MemoizedQrBox value={stableQrPayload} loading={orderLoading} />
+                  <MemoizedQrBox
+                    value={stableQrPayload}
+                    isGenerating={isGeneratingQR}
+                    errorText={error}
+                    onRetry={handleRetryPayment}
+                  />
                 </div>
                 <p className="text-xs font-semibold text-[var(--text-primary)]">
                   Scan QR Code with PhonePe, Google Pay, Paytm, or BHIM
@@ -975,20 +1043,20 @@ export function PaymentModal({
               <button
                 type="button"
                 onClick={() => void checkOrderStatus(order?.orderId, true)}
-                disabled={verifying || orderLoading}
+                disabled={isCheckingStatus || isGeneratingQR}
                 className="portal-btn-secondary !px-4 !py-2 text-xs font-bold"
               >
-                <RefreshCw className={`h-3.5 w-3.5 ${verifying ? "animate-spin" : ""}`} />
+                <RefreshCw className={`h-3.5 w-3.5 ${isCheckingStatus ? "animate-spin" : ""}`} />
                 Check Payment Status
               </button>
             ) : (
               <button
                 type="button"
                 onClick={() => void handleConfirmFallbackPayment()}
-                disabled={verifying || orderLoading || !order}
+                disabled={isCheckingStatus || isGeneratingQR || !order}
                 className="portal-btn-primary !px-5 !py-2.5"
               >
-                {verifying ? (
+                {isCheckingStatus ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
                     Verifying...
