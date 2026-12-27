@@ -88,6 +88,12 @@ export interface UserAccount {
   createdAt: string;
 }
 
+export interface CustomerActivityLogEntry {
+  event: "login" | "logout";
+  timestamp: string;
+  provider?: "whatsapp_otp" | "google" | "credentials" | "biometric";
+}
+
 export interface ServerCustomerLoginRecord {
   id: string;
   name: string;
@@ -113,6 +119,7 @@ export interface ServerCustomerLoginRecord {
   createdAt: string;
   lastLoginAt: string;
   lastLogoutAt?: string | null;
+  activityLogs?: CustomerActivityLogEntry[];
 }
 
 export interface RegisteredCustomerCredential {
@@ -127,6 +134,7 @@ export interface RegisteredCustomerCredential {
   lastLogoutAt?: string | null;
   totalLogins?: number;
   totalLogouts?: number;
+  activityLogs?: CustomerActivityLogEntry[];
   faceVerified?: boolean;
   faceSnapshotUrl?: string;
   worksUploadedCount?: number;

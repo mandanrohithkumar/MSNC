@@ -1,6 +1,32 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import type { GenderOption, ServerCustomerLoginRecord } from "@/lib/types";
+import type {
+  CustomerActivityLogEntry,
+  GenderOption,
+  ServerCustomerLoginRecord,
+} from "@/lib/types";
+
+const MAX_ACTIVITY_LOGS = 100;
+
+function mergeActivityLogs(
+  a?: CustomerActivityLogEntry[],
+  b?: CustomerActivityLogEntry[]
+): CustomerActivityLogEntry[] {
+  const seen = new Set<string>();
+  const out: CustomerActivityLogEntry[] = [];
+  for (const item of [...(a ?? []), ...(b ?? [])]) {
+    if (!item || (item.event !== "login" && item.event !== "logout") || !item.timestamp) {
+      continue;
+    }
+    const key = `${item.event}|${item.timestamp}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
+  }
+  return out
+    .sort((x, y) => new Date(y.timestamp).getTime() - new Date(x.timestamp).getTime())
+    .slice(0, MAX_ACTIVITY_LOGS);
+}
 
 const DATA_DIR = path.join(process.cwd(), ".data");
 const PRIMARY_STORE_PATH = path.join(DATA_DIR, "customer-logins.json");
@@ -141,6 +167,7 @@ function mergeRecords(
       paymentStatus:
         newer.paymentStatus === "Paid" || older.paymentStatus === "Paid" ? "Paid" : "Unpaid",
       paidAmountInr: Math.max(newer.paidAmountInr ?? 0, older.paidAmountInr ?? 0),
+      activityLogs: mergeActivityLogs(newer.activityLogs, older.activityLogs),
     });
   }
   return Array.from(map.values()).sort(
@@ -339,6 +366,15 @@ function applyUpsert(
 
   const paidNow = input.paymentStatus === "Paid" || Boolean(input.transactionId);
   const shouldIncrement = input.incrementLoginCount !== false;
+  const resolvedProvider = input.authProvider ?? existing?.authProvider ?? "whatsapp_otp";
+  const priorLogs = existing?.activityLogs ?? [];
+  const nextActivityLogs =
+    shouldIncrement || priorLogs.length === 0
+      ? mergeActivityLogs(
+          [{ event: "login", timestamp: now, provider: resolvedProvider }],
+          priorLogs
+        )
+      : priorLogs;
 
   const record: ServerCustomerLoginRecord = {
     id: resolvedId,
@@ -347,9 +383,9 @@ function applyUpsert(
     phone: resolvedPhone,
     gender: input.gender ?? existing?.gender ?? "Male",
     avatarUrl: input.avatarUrl?.trim() || existing?.avatarUrl,
-    authProvider: input.authProvider ?? existing?.authProvider ?? "whatsapp_otp",
+    authProvider: resolvedProvider,
     metaAppId: input.metaAppId ?? existing?.metaAppId ?? process.env.META_APP_ID ?? "4688906214719786",
-    phoneVerified: Boolean(input.phoneVerified ?? existing?.phoneVerified ?? (input.authProvider === "whatsapp_otp")),
+    phoneVerified: Boolean(input.phoneVerified ?? existing?.phoneVerified ?? (resolvedProvider === "whatsapp_otp")),
     phoneVerifiedAt: input.phoneVerifiedAt ?? existing?.phoneVerifiedAt ?? (input.phoneVerified ? now : ""),
     paymentStatus: paidNow || existing?.paymentStatus === "Paid" ? "Paid" : "Unpaid",
     paidAmountInr: input.amountInr ?? existing?.paidAmountInr ?? 0,
@@ -367,6 +403,7 @@ function applyUpsert(
     createdAt: existing?.createdAt ?? now,
     lastLoginAt: now,
     lastLogoutAt: existing?.lastLogoutAt ?? null,
+    activityLogs: nextActivityLogs,
   };
 
   if (isSyntheticOrMockCustomer(record)) {
@@ -436,6 +473,7 @@ export async function markCustomerLogoutAsync(filter: {
       isOnline: false,
       lastLogoutAt: now,
       totalLogouts: (r.totalLogouts ?? 0) + 1,
+      activityLogs: mergeActivityLogs([{ event: "logout", timestamp: now }], r.activityLogs),
     };
   });
 

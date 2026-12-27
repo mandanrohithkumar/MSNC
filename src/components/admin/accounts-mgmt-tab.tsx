@@ -3,8 +3,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
+  ArrowLeft,
+  ArrowRight,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Copy,
   CreditCard,
@@ -77,6 +81,9 @@ export function AccountsMgmtTab() {
 
   const [directoryRole, setDirectoryRole] = useState<DirectoryRoleFilter>("customers");
   const [searchQuery, setSearchQuery] = useState("");
+  const [googlePage, setGooglePage] = useState(1);
+  const [phonePage, setPhonePage] = useState(1);
+  const CUSTOMERS_PER_PAGE = 5;
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [addRoleOpen, setAddRoleOpen] = useState(false);
@@ -256,6 +263,27 @@ export function AccountsMgmtTab() {
     () => filteredCustomers.filter((cust) => !isGoogleAccount(cust)),
     [filteredCustomers]
   );
+
+  // Reset pagination when search changes
+  useEffect(() => {
+    setGooglePage(1);
+    setPhonePage(1);
+  }, [searchQuery]);
+
+  const googleTotalPages = Math.max(1, Math.ceil(filteredGoogleCustomers.length / CUSTOMERS_PER_PAGE));
+  const phoneTotalPages = Math.max(1, Math.ceil(filteredPhoneCustomers.length / CUSTOMERS_PER_PAGE));
+  const safeGooglePage = Math.min(googlePage, googleTotalPages);
+  const safePhonePage = Math.min(phonePage, phoneTotalPages);
+
+  const pagedGoogleCustomers = useMemo(() => {
+    const start = (safeGooglePage - 1) * CUSTOMERS_PER_PAGE;
+    return filteredGoogleCustomers.slice(start, start + CUSTOMERS_PER_PAGE);
+  }, [filteredGoogleCustomers, safeGooglePage]);
+
+  const pagedPhoneCustomers = useMemo(() => {
+    const start = (safePhonePage - 1) * CUSTOMERS_PER_PAGE;
+    return filteredPhoneCustomers.slice(start, start + CUSTOMERS_PER_PAGE);
+  }, [filteredPhoneCustomers, safePhonePage]);
 
   const filteredOwners = useMemo(
     () => filterStaffList(owners, searchQuery),
@@ -763,26 +791,39 @@ export function AccountsMgmtTab() {
                       : "No Google customers matched your search."}
                   </p>
                 ) : (
-                  <div className="divide-y divide-[var(--border-subtle)]">
-                    {filteredGoogleCustomers.map((cust) => {
-                      const otpEntry = state.passwordResetOtps[cust.account.id];
-                      const hasLiveOtp =
-                        otpEntry && new Date(otpEntry.expiresAt).getTime() > nowMs;
-                      return (
-                        <CustomerSplitCard
-                          key={cust.account.id}
-                          cust={cust}
-                          variant="google"
-                          checked={selectedIds.includes(cust.account.id)}
-                          worksCount={customerWorksMap.get(cust.account.id) ?? 0}
-                          hasLiveOtp={Boolean(hasLiveOtp)}
-                          liveOtpCode={otpEntry?.otp}
-                          onToggleSelect={() => toggleRowSelect(cust.account.id)}
-                          onRemove={() => handleRemoveCustomer(cust.account.id)}
-                        />
-                      );
-                    })}
-                  </div>
+                  <>
+                    <div
+                      key={`google-page-${safeGooglePage}`}
+                      className="max-h-[680px] divide-y divide-[var(--border-subtle)] overflow-y-auto overflow-x-hidden animate-fade-up [scrollbar-width:thin]"
+                    >
+                      {pagedGoogleCustomers.map((cust) => {
+                        const otpEntry = state.passwordResetOtps[cust.account.id];
+                        const hasLiveOtp =
+                          otpEntry && new Date(otpEntry.expiresAt).getTime() > nowMs;
+                        return (
+                          <CustomerSplitCard
+                            key={cust.account.id}
+                            cust={cust}
+                            variant="google"
+                            checked={selectedIds.includes(cust.account.id)}
+                            worksCount={customerWorksMap.get(cust.account.id) ?? 0}
+                            hasLiveOtp={Boolean(hasLiveOtp)}
+                            liveOtpCode={otpEntry?.otp}
+                            onToggleSelect={() => toggleRowSelect(cust.account.id)}
+                            onRemove={() => handleRemoveCustomer(cust.account.id)}
+                          />
+                        );
+                      })}
+                    </div>
+                    <CustomerPaginationBar
+                      page={safeGooglePage}
+                      totalPages={googleTotalPages}
+                      totalItems={filteredGoogleCustomers.length}
+                      pageSize={CUSTOMERS_PER_PAGE}
+                      onPrev={() => setGooglePage((p) => Math.max(1, p - 1))}
+                      onNext={() => setGooglePage((p) => Math.min(googleTotalPages, p + 1))}
+                    />
+                  </>
                 )}
               </div>
 
@@ -814,26 +855,39 @@ export function AccountsMgmtTab() {
                       : "No Phone / OTP customers matched your search."}
                   </p>
                 ) : (
-                  <div className="divide-y divide-[var(--border-subtle)]">
-                    {filteredPhoneCustomers.map((cust) => {
-                      const otpEntry = state.passwordResetOtps[cust.account.id];
-                      const hasLiveOtp =
-                        otpEntry && new Date(otpEntry.expiresAt).getTime() > nowMs;
-                      return (
-                        <CustomerSplitCard
-                          key={cust.account.id}
-                          cust={cust}
-                          variant="phone"
-                          checked={selectedIds.includes(cust.account.id)}
-                          worksCount={customerWorksMap.get(cust.account.id) ?? 0}
-                          hasLiveOtp={Boolean(hasLiveOtp)}
-                          liveOtpCode={otpEntry?.otp}
-                          onToggleSelect={() => toggleRowSelect(cust.account.id)}
-                          onRemove={() => handleRemoveCustomer(cust.account.id)}
-                        />
-                      );
-                    })}
-                  </div>
+                  <>
+                    <div
+                      key={`phone-page-${safePhonePage}`}
+                      className="max-h-[680px] divide-y divide-[var(--border-subtle)] overflow-y-auto overflow-x-hidden animate-fade-up [scrollbar-width:thin]"
+                    >
+                      {pagedPhoneCustomers.map((cust) => {
+                        const otpEntry = state.passwordResetOtps[cust.account.id];
+                        const hasLiveOtp =
+                          otpEntry && new Date(otpEntry.expiresAt).getTime() > nowMs;
+                        return (
+                          <CustomerSplitCard
+                            key={cust.account.id}
+                            cust={cust}
+                            variant="phone"
+                            checked={selectedIds.includes(cust.account.id)}
+                            worksCount={customerWorksMap.get(cust.account.id) ?? 0}
+                            hasLiveOtp={Boolean(hasLiveOtp)}
+                            liveOtpCode={otpEntry?.otp}
+                            onToggleSelect={() => toggleRowSelect(cust.account.id)}
+                            onRemove={() => handleRemoveCustomer(cust.account.id)}
+                          />
+                        );
+                      })}
+                    </div>
+                    <CustomerPaginationBar
+                      page={safePhonePage}
+                      totalPages={phoneTotalPages}
+                      totalItems={filteredPhoneCustomers.length}
+                      pageSize={CUSTOMERS_PER_PAGE}
+                      onPrev={() => setPhonePage((p) => Math.max(1, p - 1))}
+                      onNext={() => setPhonePage((p) => Math.min(phoneTotalPages, p + 1))}
+                    />
+                  </>
                 )}
               </div>
             </div>
@@ -1093,6 +1147,53 @@ function RoleSwitcherPill({
   );
 }
 
+function CustomerPaginationBar({
+  page,
+  totalPages,
+  totalItems,
+  pageSize,
+  onPrev,
+  onNext,
+}: {
+  page: number;
+  totalPages: number;
+  totalItems: number;
+  pageSize: number;
+  onPrev: () => void;
+  onNext: () => void;
+}) {
+  const start = totalItems === 0 ? 0 : (page - 1) * pageSize + 1;
+  const end = Math.min(totalItems, page * pageSize);
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-elevated)]/70 px-4 py-2.5 text-[11px]">
+      <button
+        type="button"
+        disabled={page <= 1}
+        onClick={onPrev}
+        className="portal-btn-secondary !h-8 !rounded-lg !px-2.5 !text-[11px] font-bold disabled:cursor-not-allowed disabled:opacity-40"
+      >
+        <ArrowLeft className="h-3.5 w-3.5" />
+        <span>Prev</span>
+      </button>
+
+      <span className="font-semibold text-[var(--text-secondary)]">
+        Showing {start}–{end} of {totalItems} · Page {page} of {totalPages}
+      </span>
+
+      <button
+        type="button"
+        disabled={page >= totalPages}
+        onClick={onNext}
+        className="portal-btn-secondary !h-8 !rounded-lg !px-2.5 !text-[11px] font-bold disabled:cursor-not-allowed disabled:opacity-40"
+      >
+        <span>Next</span>
+        <ArrowRight className="h-3.5 w-3.5" />
+      </button>
+    </div>
+  );
+}
+
 function CustomerSplitCard({
   cust,
   variant,
@@ -1112,10 +1213,12 @@ function CustomerSplitCard({
   onToggleSelect: () => void;
   onRemove: () => void;
 }) {
+  const [logOpen, setLogOpen] = useState(false);
   const username = cust.username ?? cust.email.split("@")[0];
   const phone10 = cust.phone.replace(/\D/g, "").slice(-10);
   const emailDisplay =
     cust.email && !cust.email.endsWith("@whatsapp.msnportal.local") ? cust.email : "";
+  const logs = cust.activityLogs ?? [];
 
   return (
     <div className="space-y-2.5 p-3.5 transition hover:bg-[var(--bg-elevated)]/55 sm:p-4">
@@ -1191,30 +1294,91 @@ function CustomerSplitCard({
         </div>
       </div>
 
-      {/* Contact & Timestamps Grid — zero horizontal scroll */}
-      <div className="grid grid-cols-1 gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 p-2.5 text-[10px] sm:grid-cols-2">
-        <div className="min-w-0 space-y-0.5">
-          <p className="font-mono font-bold text-[var(--text-primary)]">
-            {phone10 ? `+91 ${phone10}` : "No phone linked"}
-          </p>
-          <p className="break-all text-[var(--text-secondary)]">
-            {emailDisplay || "No email linked"}
-          </p>
+      {/* Contact Row */}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
+        <span className="font-mono font-bold text-[var(--text-primary)]">
+          {phone10 ? `+91 ${phone10}` : "No phone linked"}
+        </span>
+        <span className="break-all text-[var(--text-secondary)]">
+          {emailDisplay || "No email linked"}
+        </span>
+      </div>
+
+      {/* Dedicated Compact Timing Box (directly below status/identity) */}
+      <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/70 p-2.5 text-[10px]">
+        <div className="mb-1.5 flex items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1 font-extrabold uppercase tracking-wider text-[var(--text-primary)]">
+            <Clock className="h-3 w-3 text-sky-500" />
+            Timing
+          </span>
+          <span className="font-mono font-bold text-[var(--text-secondary)]">
+            Logins: {cust.totalLogins ?? 0} | Logouts: {cust.totalLogouts ?? 0}
+          </span>
         </div>
-        <div className="min-w-0 space-y-0.5 text-[var(--text-secondary)]">
+
+        <div className="grid grid-cols-1 gap-0.5 text-[var(--text-secondary)] sm:grid-cols-2">
           <p>
-            <span className="font-semibold text-[var(--text-muted)]">Created:</span>{" "}
+            <span className="font-semibold text-[var(--text-muted)]">Joined:</span>{" "}
             {cust.account.createdAt ? formatDateTime(cust.account.createdAt) : "—"}
           </p>
           <p>
-            <span className="font-semibold text-[var(--text-muted)]">In:</span>{" "}
+            <span className="font-semibold text-[var(--text-muted)]">Latest In:</span>{" "}
             {cust.lastLoginAt ? formatDateTime(cust.lastLoginAt) : "Never"}
           </p>
           <p>
-            <span className="font-semibold text-[var(--text-muted)]">Out:</span>{" "}
+            <span className="font-semibold text-[var(--text-muted)]">Latest Out:</span>{" "}
             {cust.lastLogoutAt ? formatDateTime(cust.lastLogoutAt) : "—"}
           </p>
+          <div className="flex items-center sm:justify-end">
+            <button
+              type="button"
+              onClick={() => setLogOpen((v) => !v)}
+              className="inline-flex cursor-pointer items-center gap-1 font-bold text-sky-600 hover:underline dark:text-sky-400"
+            >
+              <span>{logOpen ? "Hide Log" : `View Log (${logs.length})`}</span>
+              {logOpen ? (
+                <ChevronUp className="h-3 w-3" />
+              ) : (
+                <ChevronDown className="h-3 w-3" />
+              )}
+            </button>
+          </div>
         </div>
+
+        {logOpen && (
+          <div className="mt-2 max-h-36 space-y-1 overflow-y-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-strong)] p-2 [scrollbar-width:thin]">
+            {logs.length === 0 ? (
+              <p className="text-[10px] text-[var(--text-muted)]">
+                No individual login/logout events recorded yet.
+              </p>
+            ) : (
+              logs.map((entry, idx) => (
+                <div
+                  key={`${entry.event}-${entry.timestamp}-${idx}`}
+                  className="flex items-center justify-between gap-2 text-[10px]"
+                >
+                  <span
+                    className={`inline-flex items-center gap-1 font-bold uppercase ${
+                      entry.event === "login"
+                        ? "text-emerald-500"
+                        : "text-[var(--text-muted)]"
+                    }`}
+                  >
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        entry.event === "login" ? "bg-emerald-500" : "bg-slate-400"
+                      }`}
+                    />
+                    {entry.event === "login" ? "Login" : "Logout"}
+                  </span>
+                  <span className="font-mono text-[var(--text-secondary)]">
+                    {formatDateTime(entry.timestamp)}
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
+        )}
       </div>
 
       {/* Activity & Remove Row */}

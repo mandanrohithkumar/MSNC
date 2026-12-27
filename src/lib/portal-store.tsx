@@ -42,6 +42,7 @@ import type {
   ApplicationRecord,
   ApplicationStatus,
   AuditLogEntry,
+  CustomerActivityLogEntry,
   CustomerOutboxRecord,
   DocumentTypeDef,
   GenderOption,
@@ -865,6 +866,26 @@ function readPersistedState(): PortalState | null {
   }
 }
 
+function mergeCustomerActivityLogs(
+  a?: CustomerActivityLogEntry[],
+  b?: CustomerActivityLogEntry[]
+): CustomerActivityLogEntry[] {
+  const seen = new Set<string>();
+  const out: CustomerActivityLogEntry[] = [];
+  for (const item of [...(a ?? []), ...(b ?? [])]) {
+    if (!item || (item.event !== "login" && item.event !== "logout") || !item.timestamp) {
+      continue;
+    }
+    const key = `${item.event}|${item.timestamp}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
+  }
+  return out
+    .sort((x, y) => new Date(y.timestamp).getTime() - new Date(x.timestamp).getTime())
+    .slice(0, 100);
+}
+
 function postCustomerEventToServer(payload: Record<string, unknown>): void {
   if (typeof window === "undefined") return;
   try {
@@ -1200,6 +1221,21 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
               isOnline: true,
               lastLoginAt: now,
               totalLogins: (acc.totalLogins ?? 0) + 1,
+              activityLogs: mergeCustomerActivityLogs(
+                [
+                  {
+                    event: "login",
+                    timestamp: now,
+                    provider:
+                      user.provider === "google" ||
+                      user.provider === "whatsapp_otp" ||
+                      user.provider === "biometric"
+                        ? user.provider
+                        : "credentials",
+                  },
+                ],
+                acc.activityLogs
+              ),
               faceVerified: acc.faceVerified || isBio,
               faceSnapshotUrl:
                 acc.faceSnapshotUrl ||
@@ -1385,6 +1421,10 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
           lastLoginAt: now,
           totalLogins: Math.max((existing?.totalLogins ?? 0) + 1, rec.totalLogins),
           totalLogouts: existing?.totalLogouts ?? 0,
+          activityLogs: mergeCustomerActivityLogs(
+            [{ event: "login", timestamp: now, provider: "whatsapp_otp" }],
+            existing?.activityLogs
+          ),
           phoneVerified: true,
           phoneVerifiedAt: rec.phoneVerifiedAt,
           authProvider: "whatsapp_otp",
@@ -1571,6 +1611,10 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
           lastLoginAt: now,
           totalLogins: (existing?.totalLogins ?? 0) + 1,
           totalLogouts: existing?.totalLogouts ?? 0,
+          activityLogs: mergeCustomerActivityLogs(
+            [{ event: "login", timestamp: now, provider: "google" }],
+            existing?.activityLogs
+          ),
           account: resolvedAccount,
         };
 
@@ -1657,6 +1701,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
             typeof rec.isOnline === "boolean" ? rec.isOnline : existing.isOnline;
           const resolvedLogout = rec.lastLogoutAt ?? existing.lastLogoutAt ?? null;
           const resolvedAvatar = rec.avatarUrl || existing.account.avatarUrl;
+          const mergedLogs = mergeCustomerActivityLogs(rec.activityLogs, existing.activityLogs);
           const needsUpdate =
             existing.isOnline !== resolvedOnline ||
             existing.lastLogoutAt !== resolvedLogout ||
@@ -1664,7 +1709,8 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
             existing.phoneVerified !== Boolean(existing.phoneVerified || rec.phoneVerified) ||
             existing.lastTransactionId !== rec.lastTransactionId ||
             existing.paidAmountInr !== rec.paidAmountInr ||
-            existing.lastLoginAt !== rec.lastLoginAt;
+            existing.lastLoginAt !== rec.lastLoginAt ||
+            mergedLogs.length !== (existing.activityLogs?.length ?? 0);
           if (needsUpdate) {
             nextRegistered[existingIdx] = {
               ...existing,
@@ -1688,6 +1734,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
               lastLogoutAt: resolvedLogout,
               totalLogouts: Math.max(existing.totalLogouts ?? 0, rec.totalLogouts ?? 0),
               totalLogins: Math.max(existing.totalLogins ?? 0, rec.totalLogins ?? 0),
+              activityLogs: mergedLogs,
               lastLoginAt:
                 existing.lastLoginAt && existing.lastLoginAt > rec.lastLoginAt
                   ? existing.lastLoginAt
@@ -1739,6 +1786,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
             lastLogoutAt: rec.lastLogoutAt ?? null,
             totalLogins: rec.totalLogins,
             totalLogouts: rec.totalLogouts ?? 0,
+            activityLogs: mergeCustomerActivityLogs(rec.activityLogs),
             faceVerified: false,
             worksUploadedCount: 0,
             phoneVerified: Boolean(rec.phoneVerified),
@@ -2636,6 +2684,10 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
                     isOnline: false,
                     lastLogoutAt: nowIso,
                     totalLogouts: (acc.totalLogouts ?? 0) + 1,
+                    activityLogs: mergeCustomerActivityLogs(
+                      [{ event: "logout", timestamp: nowIso }],
+                      acc.activityLogs
+                    ),
                   }
                 : acc
             )
