@@ -102,7 +102,23 @@ export function AccountsMgmtTab() {
 
   useEffect(() => {
     void fetchServerLogins();
-  }, [fetchServerLogins]);
+  }, [fetchServerLogins, directoryRole]);
+
+  // Live auto-refresh when Customer View is open or browser tab regains focus
+  useEffect(() => {
+    if (directoryRole !== "customers") return;
+    const onFocus = () => {
+      void fetchServerLogins();
+    };
+    window.addEventListener("focus", onFocus);
+    const id = window.setInterval(() => {
+      void fetchServerLogins();
+    }, 10000);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      window.clearInterval(id);
+    };
+  }, [directoryRole, fetchServerLogins]);
 
   // Keep selected customer aligned when accounts change (e.g., Sign Up or Remove)
   useEffect(() => {
@@ -997,17 +1013,14 @@ function CustomerRow({
       </td>
       <td className="px-2.5 py-3 align-top">
         <div className="flex items-start gap-2.5">
-          {cust.faceVerified && cust.faceSnapshotUrl ? (
-            <img
-              src={cust.faceSnapshotUrl}
-              alt={`${cust.account.name} verified face biometric`}
-              className="h-9 w-9 shrink-0 rounded-xl border border-emerald-400/60 object-cover shadow-xs"
-            />
-          ) : (
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[11px] font-bold text-[var(--text-muted)]">
-              {cust.account.avatarInitials}
-            </span>
-          )}
+          <CustomerAvatar
+            name={cust.account.name}
+            initials={cust.account.avatarInitials}
+            photoUrl={
+              cust.account.avatarUrl ||
+              (cust.faceVerified ? cust.faceSnapshotUrl : undefined)
+            }
+          />
           <div className="min-w-0">
             <p className="break-words font-bold text-[var(--text-primary)]">{cust.account.name}</p>
             <p className="truncate font-mono text-[10px] font-semibold text-sky-500">{username}</p>
@@ -1227,6 +1240,36 @@ function StaffDirectoryTable({
         </tbody>
       </table>
     </div>
+  );
+}
+
+function CustomerAvatar({
+  name,
+  initials,
+  photoUrl,
+}: {
+  name: string;
+  initials: string;
+  photoUrl?: string;
+}) {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  if (photoUrl && !imgFailed) {
+    return (
+      <img
+        src={photoUrl}
+        alt={`${name} profile photo`}
+        referrerPolicy="no-referrer"
+        onError={() => setImgFailed(true)}
+        className="h-9 w-9 shrink-0 rounded-xl border border-emerald-400/60 object-cover shadow-xs"
+      />
+    );
+  }
+
+  return (
+    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[11px] font-bold text-[var(--text-muted)]">
+      {initials}
+    </span>
   );
 }
 

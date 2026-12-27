@@ -82,6 +82,7 @@ export interface UserAccount {
   address: string;
   role: UserRole;
   avatarInitials: string;
+  avatarUrl?: string;
   provider: "credentials" | "otp" | "whatsapp_otp" | "google" | "demo" | "biometric" | "guest";
   isGuest?: boolean;
   createdAt: string;
@@ -93,11 +94,12 @@ export interface ServerCustomerLoginRecord {
   email: string;
   phone: string;
   gender: GenderOption;
-  authProvider: "whatsapp_otp";
+  avatarUrl?: string;
+  authProvider: "whatsapp_otp" | "google" | "credentials" | "biometric";
   metaAppId: string;
   phoneVerified: boolean;
   phoneVerifiedAt: string;
-  paymentStatus: "Paid";
+  paymentStatus: "Paid" | "Unpaid";
   paidAmountInr: number;
   paymentMethod: "UPI QR" | "UPI ID" | "Web Payments";
   upiId?: string;
@@ -105,9 +107,12 @@ export interface ServerCustomerLoginRecord {
   lastOrderId: string;
   lastTransactionId: string;
   paidAt: string;
+  isOnline?: boolean;
   totalLogins: number;
+  totalLogouts?: number;
   createdAt: string;
   lastLoginAt: string;
+  lastLogoutAt?: string | null;
 }
 
 export interface RegisteredCustomerCredential {
@@ -127,7 +132,7 @@ export interface RegisteredCustomerCredential {
   worksUploadedCount?: number;
   phoneVerified?: boolean;
   phoneVerifiedAt?: string | null;
-  authProvider?: "whatsapp_otp" | "credentials" | "biometric";
+  authProvider?: "whatsapp_otp" | "google" | "credentials" | "biometric";
   metaAppId?: string;
   paymentStatus?: PaymentStatus;
   paidAmountInr?: number;

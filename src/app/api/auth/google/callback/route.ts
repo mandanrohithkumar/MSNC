@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { isSecureRequest } from "@/lib/server/auth-config";
+import { upsertCustomerLoginAsync } from "@/lib/server/customer-store";
 import {
   GOOGLE_SESSION_COOKIE_NAME,
   GOOGLE_SESSION_TTL_SECONDS,
@@ -106,6 +107,18 @@ export async function GET(request: Request) {
     }
 
     const displayName = info.name?.trim() || info.email.split("@")[0] || "Google User";
+    const googleCustomerId = `USR-G-${info.sub.replace(/[^a-zA-Z0-9]/g, "").slice(-10) || Date.now()}`;
+    await upsertCustomerLoginAsync({
+      id: googleCustomerId,
+      name: displayName,
+      email: info.email,
+      phone: "",
+      avatarUrl: info.picture,
+      authProvider: "google",
+      phoneVerified: false,
+      isOnline: true,
+    });
+
     const { token } = signGoogleSessionCookie({
       sub: info.sub,
       email: info.email,

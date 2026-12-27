@@ -865,6 +865,22 @@ function readPersistedState(): PortalState | null {
   }
 }
 
+function postCustomerEventToServer(payload: Record<string, unknown>): void {
+  if (typeof window === "undefined") return;
+  try {
+    void fetch("/api/admin/customer-logins", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      keepalive: true,
+    }).catch(() => {
+      // fail softly
+    });
+  } catch {
+    // ignore
+  }
+}
+
 function broadcastPortalSync(type: string, applicationId?: string): void {
   if (typeof window === "undefined" || typeof BroadcastChannel === "undefined") return;
   try {
@@ -1243,6 +1259,24 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         safeWriteAppState(nextState);
         return nextState;
       });
+      if (user.role === "customer" && !user.isGuest) {
+        postCustomerEventToServer({
+          action: "login",
+          role: "customer",
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          phone: digits,
+          gender: user.gender ?? "Male",
+          avatarUrl: user.avatarUrl,
+          authProvider:
+            user.provider === "google" || user.provider === "whatsapp_otp" || user.provider === "biometric"
+              ? user.provider
+              : "credentials",
+          phoneVerified: user.provider === "whatsapp_otp",
+        });
+      }
+
       pushToast(`Welcome, ${user.name}`, `Signed in to ${user.role.toUpperCase()} workspace`, "success");
     },
     [pushToast, state.registeredAccounts, state.revokedUserIds, state.staffAccounts]
@@ -1443,6 +1477,20 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         return nextState;
       });
 
+      postCustomerEventToServer({
+        action: "login",
+        role: "customer",
+        id: rec.id,
+        name: rec.name,
+        email: emailLower,
+        phone: phone10,
+        gender: rec.gender,
+        authProvider: "whatsapp_otp",
+        phoneVerified: true,
+        phoneVerifiedAt: rec.phoneVerifiedAt,
+        incrementLoginCount: false,
+      });
+
       pushToast(
         txnInfo ? "Signed In & Payment Confirmed" : "Signed In with WhatsApp OTP",
         txnInfo
@@ -1482,6 +1530,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         address: "Telangana, India",
         role: "customer",
         avatarInitials: initials,
+        avatarUrl: input.picture,
         provider: "google",
         createdAt: input.verifiedAt || now,
       };
@@ -1498,6 +1547,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
               ...existing.account,
               name: existing.account.name || displayName,
               email: emailLower,
+              avatarUrl: input.picture || existing.account.avatarUrl,
               provider: "google",
             }
           : freshAccount;
@@ -1553,6 +1603,19 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         return nextState;
       });
 
+      postCustomerEventToServer({
+        action: "login",
+        role: "customer",
+        id: fallbackId,
+        name: displayName,
+        email: emailLower,
+        phone: "",
+        avatarUrl: input.picture,
+        authProvider: "google",
+        phoneVerified: false,
+        incrementLoginCount: false,
+      });
+
       pushToast("Signed In with Google", `Welcome, ${displayName}`, "success");
     },
     [postCrossTabSync, pushToast]
@@ -1581,36 +1644,60 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         const existingIdx = nextRegistered.findIndex(
           (acc) =>
             acc.account.id === rec.id ||
-            acc.phone.replace(/\D/g, "").slice(-10) === phone10 ||
-            acc.email.toLowerCase() === emailLower
+            (phone10.length === 10 &&
+              acc.phone.replace(/\D/g, "").slice(-10) === phone10) ||
+            (emailLower &&
+              !emailLower.endsWith("@whatsapp.msnportal.local") &&
+              acc.email.toLowerCase() === emailLower)
         );
 
         if (existingIdx >= 0) {
           const existing = nextRegistered[existingIdx];
+          const resolvedOnline =
+            typeof rec.isOnline === "boolean" ? rec.isOnline : existing.isOnline;
+          const resolvedLogout = rec.lastLogoutAt ?? existing.lastLogoutAt ?? null;
+          const resolvedAvatar = rec.avatarUrl || existing.account.avatarUrl;
           const needsUpdate =
-            !existing.phoneVerified ||
+            existing.isOnline !== resolvedOnline ||
+            existing.lastLogoutAt !== resolvedLogout ||
+            existing.account.avatarUrl !== resolvedAvatar ||
+            existing.phoneVerified !== Boolean(existing.phoneVerified || rec.phoneVerified) ||
             existing.lastTransactionId !== rec.lastTransactionId ||
             existing.paidAmountInr !== rec.paidAmountInr ||
             existing.lastLoginAt !== rec.lastLoginAt;
           if (needsUpdate) {
             nextRegistered[existingIdx] = {
               ...existing,
-              phoneVerified: true,
-              phoneVerifiedAt: rec.phoneVerifiedAt,
-              authProvider: "whatsapp_otp",
-              metaAppId: rec.metaAppId,
-              paymentStatus: "Paid",
-              paidAmountInr: rec.paidAmountInr,
-              paymentMethod: rec.paymentMethod,
-              upiId: rec.upiId,
-              utrNumber: rec.utrNumber,
-              lastOrderId: rec.lastOrderId,
-              lastTransactionId: rec.lastTransactionId,
-              paidAt: rec.paidAt,
-              totalLogins: Math.max(existing.totalLogins ?? 0, rec.totalLogins),
-              lastLoginAt: existing.lastLoginAt && existing.lastLoginAt > rec.lastLoginAt
-                ? existing.lastLoginAt
-                : rec.lastLoginAt,
+              phone: phone10 || existing.phone,
+              phoneVerified: Boolean(existing.phoneVerified || rec.phoneVerified),
+              phoneVerifiedAt: rec.phoneVerifiedAt || existing.phoneVerifiedAt,
+              authProvider: rec.authProvider || existing.authProvider,
+              metaAppId: rec.metaAppId || existing.metaAppId,
+              paymentStatus:
+                rec.paymentStatus === "Paid" || existing.paymentStatus === "Paid"
+                  ? "Paid"
+                  : "Unpaid",
+              paidAmountInr: Math.max(existing.paidAmountInr ?? 0, rec.paidAmountInr ?? 0),
+              paymentMethod: rec.paymentMethod || existing.paymentMethod,
+              upiId: rec.upiId || existing.upiId,
+              utrNumber: rec.utrNumber || existing.utrNumber,
+              lastOrderId: rec.lastOrderId || existing.lastOrderId,
+              lastTransactionId: rec.lastTransactionId || existing.lastTransactionId,
+              paidAt: rec.paidAt || existing.paidAt,
+              isOnline: resolvedOnline,
+              lastLogoutAt: resolvedLogout,
+              totalLogouts: Math.max(existing.totalLogouts ?? 0, rec.totalLogouts ?? 0),
+              totalLogins: Math.max(existing.totalLogins ?? 0, rec.totalLogins ?? 0),
+              lastLoginAt:
+                existing.lastLoginAt && existing.lastLoginAt > rec.lastLoginAt
+                  ? existing.lastLoginAt
+                  : rec.lastLoginAt,
+              account: {
+                ...existing.account,
+                name: rec.name || existing.account.name,
+                phone: phone10 || existing.account.phone,
+                avatarUrl: resolvedAvatar,
+              },
             };
             changed = true;
           }
@@ -1629,7 +1716,15 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
             address: "Telangana, India",
             role: "customer",
             avatarInitials: initials,
-            provider: "whatsapp_otp",
+            avatarUrl: rec.avatarUrl,
+            provider:
+              rec.authProvider === "google"
+                ? "google"
+                : rec.authProvider === "biometric"
+                  ? "biometric"
+                  : rec.authProvider === "whatsapp_otp"
+                    ? "whatsapp_otp"
+                    : "credentials",
             createdAt: rec.createdAt,
           };
           nextRegistered.unshift({
@@ -1639,17 +1734,18 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
             password: "",
             account,
             username: makeUsernameFromEmail(emailLower, rec.name),
-            isOnline: false,
+            isOnline: Boolean(rec.isOnline),
             lastLoginAt: rec.lastLoginAt,
+            lastLogoutAt: rec.lastLogoutAt ?? null,
             totalLogins: rec.totalLogins,
-            totalLogouts: 0,
+            totalLogouts: rec.totalLogouts ?? 0,
             faceVerified: false,
             worksUploadedCount: 0,
-            phoneVerified: true,
+            phoneVerified: Boolean(rec.phoneVerified),
             phoneVerifiedAt: rec.phoneVerifiedAt,
-            authProvider: "whatsapp_otp",
+            authProvider: rec.authProvider,
             metaAppId: rec.metaAppId,
-            paymentStatus: "Paid",
+            paymentStatus: rec.paymentStatus,
             paidAmountInr: rec.paidAmountInr,
             paymentMethod: rec.paymentMethod,
             upiId: rec.upiId,
@@ -1765,6 +1861,18 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         diskUsers?.staff.length ? diskUsers.staff : state.staffAccounts,
         nextRevokedSync
       );
+      postCustomerEventToServer({
+        action: "login",
+        role: "customer",
+        id: account.id,
+        name: account.name,
+        email: normalizedEmail,
+        phone: digits,
+        gender: input.gender,
+        authProvider: "credentials",
+        phoneVerified: false,
+        incrementLoginCount: false,
+      });
 
       setState((prev) => {
         const nextRegistered = [entry, ...prev.registeredAccounts];
@@ -2495,6 +2603,16 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     }
 
     // Only clear active session — NEVER delete registered users from persistent storage
+    const leavingUser = state.currentUser;
+    if (leavingUser && leavingUser.role === "customer" && !leavingUser.isGuest) {
+      postCustomerEventToServer({
+        action: "logout",
+        role: "customer",
+        id: leavingUser.id,
+        email: leavingUser.email,
+        phone: leavingUser.phone,
+      });
+    }
     clearSessionFromStorage();
     if (typeof window !== "undefined") {
       void fetch("/api/auth/whatsapp/session", { method: "DELETE" }).catch(() => {});
@@ -2553,7 +2671,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       return nextState;
     });
     pushToast("Signed Out", "Your session has been closed securely.", "info");
-  }, [pushToast, state.currentUser?.isGuest]);
+  }, [pushToast, state.currentUser]);
 
   const resetDemoData = useCallback(async () => {
     await clearAllUploadedFiles();

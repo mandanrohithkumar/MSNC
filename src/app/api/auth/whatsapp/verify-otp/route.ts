@@ -7,7 +7,10 @@ import {
   maskPhoneNumber,
   normalizeIndianPhone,
 } from "@/lib/server/auth-config";
-import { getCustomerLoginByPhone } from "@/lib/server/customer-store";
+import {
+  getCustomerLoginByPhone,
+  upsertCustomerLoginAsync,
+} from "@/lib/server/customer-store";
 import {
   OTP_COOKIE_NAME,
   signSessionToken,
@@ -86,18 +89,31 @@ export async function POST(request: Request) {
           .replace(/[._-]+/g, " ")
           .replace(/\b\w/g, (c) => c.toUpperCase()));
 
+  const savedRecord = await upsertCustomerLoginAsync({
+    id: existing?.id ?? `USR-WA-${phone10}`,
+    phone: phone10,
+    name: resolvedName,
+    email: resolvedEmail,
+    gender,
+    authProvider: "whatsapp_otp",
+    metaAppId: config.metaAppId,
+    phoneVerified: true,
+    phoneVerifiedAt: verifiedAt,
+    isOnline: true,
+  });
+
   const response = NextResponse.json({
     ok: true,
     phoneVerified: true,
     paymentVerified: true,
     phone: phone10,
     maskedPhone: maskPhoneNumber(phone10, config.defaultCountryCode),
-    name: resolvedName,
-    email: resolvedEmail,
-    gender,
+    name: savedRecord.name,
+    email: savedRecord.email,
+    gender: savedRecord.gender,
     verifiedAt,
     metaAppId: config.metaAppId,
-    customerId: existing?.id ?? `USR-WA-${phone10}`,
+    customerId: savedRecord.id,
   });
 
   response.cookies.set(WA_SESSION_COOKIE_NAME, token, {
