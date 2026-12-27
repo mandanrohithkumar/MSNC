@@ -54,6 +54,7 @@ export function PortalShell() {
 
   const [applyService, setApplyService] = useState<ServiceItem | null>(null);
   const [payApp, setPayApp] = useState<ApplicationRecord | null>(null);
+  const [returnOrderId, setReturnOrderId] = useState<string | null>(null);
   const [receiptTxn, setReceiptTxn] = useState<TransactionRecord | null>(null);
 
   const user = state.currentUser;
@@ -63,6 +64,23 @@ export function PortalShell() {
     setWorkspaceView("customer");
     setApplyService(null);
   }, [user?.id, user?.role]);
+
+  // Auto-resume payment verification after returning from Cashfree redirect URL
+  useEffect(() => {
+    if (!hydrated || !user) return;
+    const url = new URL(window.location.href);
+    const paymentOrderId = url.searchParams.get("paymentOrderId")?.trim();
+    const applicationId = url.searchParams.get("applicationId")?.trim();
+    if (!paymentOrderId || !applicationId) return;
+    const matchedApp = state.applications.find((a) => a.id === applicationId) ?? null;
+    if (matchedApp) {
+      setReturnOrderId(paymentOrderId);
+      setPayApp(matchedApp);
+    }
+    url.searchParams.delete("paymentOrderId");
+    url.searchParams.delete("applicationId");
+    window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
+  }, [hydrated, user, state.applications]);
 
   if (!hydrated) {
     return (
@@ -271,7 +289,11 @@ export function PortalShell() {
 
           <PaymentModal
             application={payApp}
-            onClose={() => setPayApp(null)}
+            initialOrderId={returnOrderId}
+            onClose={() => {
+              setPayApp(null);
+              setReturnOrderId(null);
+            }}
             onSuccessReceipt={(txn) => setReceiptTxn(txn)}
           />
 

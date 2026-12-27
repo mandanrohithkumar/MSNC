@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { load } from "@cashfreepayments/cashfree-js";
 import {
-  AlertCircle,
+  AlertTriangle,
   Building2,
   Check,
   CheckCircle2,
@@ -23,11 +24,11 @@ import { ModalShell } from "../modals/modal-shell";
 
 interface PaymentModalProps {
   application: ApplicationRecord | null;
+  initialOrderId?: string | null;
   onClose: () => void;
   onSuccessReceipt: (txn: TransactionRecord) => void;
 }
 
-type PaymentDeviceType = "android" | "ios" | "ipados" | "desktop";
 type PaymentPhase = "checkout" | "pending" | "paid" | "failed" | "cancelled";
 
 interface ActiveOrderState {
@@ -35,9 +36,10 @@ interface ActiveOrderState {
   amountInr: number;
   merchantVpa: string;
   merchantName: string;
-  upiQuery: string;
-  upiUri: string;
+  qrPayload: string;
   gatewayMode: "cashfree" | "upi_direct";
+  cashfreeConfigured: boolean;
+  cashfreeEnv?: "sandbox" | "production";
   cashfreePaymentSessionId?: string;
 }
 
@@ -50,59 +52,29 @@ interface VerifiedPaymentInfo {
   paidAt: string;
 }
 
-function detectPaymentDevice(): PaymentDeviceType {
-  if (typeof window === "undefined") return "desktop";
+function isMobileOrTabletDevice(): boolean {
+  if (typeof window === "undefined") return false;
   const ua = navigator.userAgent || "";
   const platform = navigator.platform || "";
   const maxTouchPoints = navigator.maxTouchPoints || 0;
-
-  if (/iPad/i.test(ua) || (platform === "MacIntel" && maxTouchPoints > 1)) {
-    return "ipados";
-  }
-  if (/iPhone|iPod/i.test(ua)) {
-    return "ios";
-  }
-  if (/Android/i.test(ua)) {
-    return "android";
-  }
-  // Fallback for touch-first tablets reporting desktop UA
-  if (window.matchMedia("(max-width: 1024px) and (pointer: coarse)").matches) {
-    return "android";
-  }
-  return "desktop";
+  if (/iPhone|iPod|iPad|Android/i.test(ua)) return true;
+  if (platform === "MacIntel" && maxTouchPoints > 1) return true;
+  return window.matchMedia("(max-width: 1024px) and (pointer: coarse)").matches;
 }
 
-function buildUpiAppUrl(
-  device: PaymentDeviceType,
-  app: "phonepe" | "gpay" | "paytm" | "navi" | "generic",
-  upiQuery: string
-): string {
-  if (app === "generic") {
-    return `upi://pay?${upiQuery}`;
-  }
-  if (device === "android") {
-    const pkgMap: Record<"phonepe" | "gpay" | "paytm" | "navi", string> = {
-      phonepe: "com.phonepe.app",
-      gpay: "com.google.android.apps.nbu.paisa.user",
-      paytm: "net.one97.paytm",
-      navi: "com.naviapp",
-    };
-    return `intent://pay?${upiQuery}#Intent;scheme=upi;package=${pkgMap[app]};end`;
-  }
-  // iOS / iPadOS native schemes (fallback to generic upi:// for Navi)
-  if (app === "phonepe") return `phonepe://pay?${upiQuery}`;
-  if (app === "gpay") return `tez://upi/pay?${upiQuery}`;
-  if (app === "paytm") return `paytmmp://pay?${upiQuery}`;
-  return `upi://pay?${upiQuery}`;
+function normalizeCleanAmount(raw: number): number {
+  if (!Number.isFinite(raw) || raw <= 0) return 0;
+  return Number((Math.round(raw * 100) / 100).toFixed(2));
 }
 
 export function PaymentModal({
   application,
+  initialOrderId = null,
   onClose,
   onSuccessReceipt,
 }: PaymentModalProps) {
   const { recordPayment, pushToast } = usePortal();
-  const [device, setDevice] = useState<PaymentDeviceType>("desktop");
+  const [isTouchDevice, setIsTouchDevice] = useState(false);
   const [method, setMethod] = useState<PaymentMethod>("UPI");
   const [selectedBank, setSelectedBank] = useState(BANK_OPTIONS[0]);
   const [upiIdInput, setUpiIdInput] = useState("");
@@ -114,34 +86,35 @@ export function PaymentModal({
 
   const [order, setOrder] = useState<ActiveOrderState | null>(null);
   const [orderLoading, setOrderLoading] = useState(false);
+  const [launchingGateway, setLaunchingGateway] = useState(false);
   const [phase, setPhase] = useState<PaymentPhase>("checkout");
   const [verifiedInfo, setVerifiedInfo] = useState<VerifiedPaymentInfo | null>(null);
   const [statusMessage, setStatusMessage] = useState("");
   const [error, setError] = useState("");
   const [verifying, setVerifying] = useState(false);
-  const [showQrFallback, setShowQrFallback] = useState(false);
-  const [appLaunchFailedNotice, setAppLaunchFailedNotice] = useState(false);
   const [copiedVpa, setCopiedVpa] = useState(false);
 
   const recordedTxnRef = useRef<TransactionRecord | null>(null);
-  const launchTimerRef = useRef<number | null>(null);
-  const appLeftRef = useRef(false);
   const qrContainerRef = useRef<HTMLDivElement | null>(null);
 
-  const isMobileOrTablet = device !== "desktop";
-
   useEffect(() => {
-    setDevice(detectPaymentDevice());
+    setIsTouchDevice(isMobileOrTabletDevice());
   }, []);
 
   const createOrderForApp = useCallback(async (app: ApplicationRecord) => {
     setOrderLoading(true);
     setError("");
     setStatusMessage("");
-    setAppLaunchFailedNotice(false);
     setPhase("checkout");
     setVerifiedInfo(null);
     recordedTxnRef.current = null;
+
+    const cleanAmount = normalizeCleanAmount(app.fee);
+    if (cleanAmount <= 0) {
+      setOrderLoading(false);
+      setError("Invalid payable amount for this service.");
+      return;
+    }
 
     try {
       const res = await fetch("/api/payments/service-order", {
@@ -150,7 +123,7 @@ export function PaymentModal({
         body: JSON.stringify({
           applicationId: app.id,
           serviceTitle: app.serviceTitle,
-          amountInr: app.fee,
+          amountInr: cleanAmount,
           customerPhone: app.customerPhone,
           customerName: app.customerName,
           customerEmail: app.customerEmail,
@@ -163,65 +136,36 @@ export function PaymentModal({
         amountInr?: number;
         merchantVpa?: string;
         merchantName?: string;
-        upiQuery?: string;
         upiUri?: string;
         gatewayMode?: "cashfree" | "upi_direct";
+        cashfreeConfigured?: boolean;
+        cashfreeEnv?: "sandbox" | "production";
         cashfreePaymentSessionId?: string;
         error?: string;
       };
-      if (res.ok && data.ok && data.orderId && data.upiQuery && data.upiUri) {
-        setOrder({
-          orderId: data.orderId,
-          amountInr: data.amountInr ?? app.fee,
-          merchantVpa: data.merchantVpa ?? CENTER_SUPPORT.upiId,
-          merchantName: data.merchantName ?? "MSN COMMUNICATIONS",
-          upiQuery: data.upiQuery,
-          upiUri: data.upiUri,
-          gatewayMode: data.gatewayMode ?? "upi_direct",
-          cashfreePaymentSessionId: data.cashfreePaymentSessionId,
-        });
+
+      if (!res.ok || !data.ok || !data.orderId) {
+        setError(data.error || "Could not create a verified payment order. Please retry.");
         return;
       }
+
+      setOrder({
+        orderId: data.orderId,
+        amountInr: normalizeCleanAmount(data.amountInr ?? cleanAmount),
+        merchantVpa: data.merchantVpa ?? CENTER_SUPPORT.upiId,
+        merchantName: data.merchantName ?? "MSN COMMUNICATIONS",
+        qrPayload: data.upiUri ?? "",
+        gatewayMode: data.gatewayMode ?? "upi_direct",
+        cashfreeConfigured: Boolean(data.cashfreeConfigured),
+        cashfreeEnv: data.cashfreeEnv,
+        cashfreePaymentSessionId: data.cashfreePaymentSessionId,
+      });
     } catch {
-      // fallback to client-generated UPI query using merchant VPA
+      setError("Network error while creating payment order. Please try again.");
     } finally {
       setOrderLoading(false);
     }
-
-    const fallbackVpa = CENTER_SUPPORT.upiId;
-    const fallbackName = "MSN COMMUNICATIONS";
-    const fallbackQuery = `pa=${encodeURIComponent(fallbackVpa)}&pn=${encodeURIComponent(
-      fallbackName
-    )}&am=${app.fee.toFixed(2)}&cu=INR&tr=${encodeURIComponent(
-      app.id
-    )}&tn=${encodeURIComponent(`${app.serviceTitle} - ${app.id}`)}`;
-    setOrder({
-      orderId: app.id,
-      amountInr: app.fee,
-      merchantVpa: fallbackVpa,
-      merchantName: fallbackName,
-      upiQuery: fallbackQuery,
-      upiUri: `upi://pay?${fallbackQuery}`,
-      gatewayMode: "upi_direct",
-    });
   }, []);
-
-  // Create fresh tracked payment order whenever modal opens for an application
-  useEffect(() => {
-    if (!application) {
-      setOrder(null);
-      setPhase("checkout");
-      setVerifiedInfo(null);
-      setError("");
-      setUtrInput("");
-      setUpiIdInput("");
-      setShowQrFallback(false);
-      setAppLaunchFailedNotice(false);
-      recordedTxnRef.current = null;
-      return;
-    }
-    void createOrderForApp(application);
-  }, [application, createOrderForApp]);
 
   // Finalize & persist verified payment once (never double-charge or double-record)
   const finalizePaidState = useCallback(
@@ -229,6 +173,7 @@ export function PaymentModal({
       setVerifiedInfo(info);
       setPhase("paid");
       setVerifying(false);
+      setLaunchingGateway(false);
       setError("");
       setStatusMessage("");
 
@@ -246,14 +191,15 @@ export function PaymentModal({
     [application, recordPayment]
   );
 
-  // Live backend status check (GET /api/payments/status?orderId=...)
+  // Live backend status verification (GET /api/payments/status?orderId=...)
   const checkOrderStatus = useCallback(
-    async (manual = false) => {
-      if (!order || phase === "paid") return;
+    async (orderIdOverride?: string, manual = false) => {
+      const targetOrderId = orderIdOverride ?? order?.orderId;
+      if (!targetOrderId || phase === "paid") return;
       if (manual) setVerifying(true);
       try {
         const res = await fetch(
-          `/api/payments/status?orderId=${encodeURIComponent(order.orderId)}`,
+          `/api/payments/status?orderId=${encodeURIComponent(targetOrderId)}`,
           { cache: "no-store" }
         );
         if (!res.ok) return;
@@ -278,26 +224,26 @@ export function PaymentModal({
                 ? "Debit/Credit Card"
                 : "UPI";
           finalizePaidState({
-            orderId: order.orderId,
-            transactionId: data.transactionId || `TXN-${order.orderId}`,
-            amountInr: data.amountInr ?? order.amountInr,
+            orderId: targetOrderId,
+            transactionId: data.transactionId || `TXN-${targetOrderId}`,
+            amountInr: normalizeCleanAmount(data.amountInr ?? order?.amountInr ?? application?.fee ?? 0),
             method: resolvedMethod,
             detail: data.utrNumber
               ? `UPI Ref: ${data.utrNumber}`
-              : data.upiId || order.merchantVpa,
+              : data.upiId || order?.merchantVpa || CENTER_SUPPORT.upiId,
             paidAt: data.paidAt || new Date().toISOString(),
           });
         } else if (data.status === "FAILED") {
           setPhase("failed");
-          setError(data.failureReason || "Payment failed. Please retry.");
+          setError(data.failureReason || "Payment failed at the bank. Please retry.");
         } else if (data.status === "CANCELLED" || data.status === "EXPIRED") {
           setPhase("cancelled");
           setError(data.failureReason || "Payment was cancelled or expired. Please retry.");
         } else if (manual) {
           setStatusMessage(
-            order.gatewayMode === "cashfree"
-              ? "Payment still pending at bank. Keep waiting or retry."
-              : "Waiting for confirmation. If money was debited, enter your 12-digit UTR below to confirm instantly."
+            order?.gatewayMode === "cashfree"
+              ? "Payment still pending confirmation from Cashfree. Keep waiting or retry."
+              : "Order is awaiting verification. Once paid, enter your 12-digit UTR below."
           );
         }
       } catch {
@@ -306,26 +252,52 @@ export function PaymentModal({
         if (manual) setVerifying(false);
       }
     },
-    [order, phase, finalizePaidState]
+    [order, phase, application?.fee, finalizePaidState]
   );
 
-  // Automatic polling + visibilitychange verification whenever returning from UPI app / bank
+  // Resume verification if returning from a Cashfree redirect URL, else create a fresh order
+  useEffect(() => {
+    if (!application) {
+      setOrder(null);
+      setPhase("checkout");
+      setVerifiedInfo(null);
+      setError("");
+      setUtrInput("");
+      setUpiIdInput("");
+      recordedTxnRef.current = null;
+      return;
+    }
+
+    if (initialOrderId) {
+      setOrder({
+        orderId: initialOrderId,
+        amountInr: normalizeCleanAmount(application.fee),
+        merchantVpa: CENTER_SUPPORT.upiId,
+        merchantName: "MSN COMMUNICATIONS",
+        qrPayload: "",
+        gatewayMode: "cashfree",
+        cashfreeConfigured: true,
+      });
+      setPhase("pending");
+      setStatusMessage("Verifying payment status with Cashfree...");
+      void checkOrderStatus(initialOrderId, true);
+      return;
+    }
+
+    void createOrderForApp(application);
+  }, [application, initialOrderId, createOrderForApp, checkOrderStatus]);
+
+  // Real-time polling + visibilitychange check while pending
   useEffect(() => {
     if (!application || !order || phase !== "pending") return;
 
     const intervalId = window.setInterval(() => {
-      void checkOrderStatus(false);
+      void checkOrderStatus(order.orderId, false);
     }, 2500);
 
     const onVisibilityChange = () => {
-      if (document.visibilityState === "hidden") {
-        appLeftRef.current = true;
-        if (launchTimerRef.current !== null) {
-          window.clearTimeout(launchTimerRef.current);
-          launchTimerRef.current = null;
-        }
-      } else if (document.visibilityState === "visible") {
-        void checkOrderStatus(true);
+      if (document.visibilityState === "visible") {
+        void checkOrderStatus(order.orderId, true);
       }
     };
 
@@ -336,48 +308,58 @@ export function PaymentModal({
     };
   }, [application, order, phase, checkOrderStatus]);
 
-  useEffect(() => {
-    return () => {
-      if (launchTimerRef.current !== null) {
-        window.clearTimeout(launchTimerRef.current);
-      }
-    };
-  }, []);
-
   if (!application) return null;
 
   const merchantVpa = order?.merchantVpa ?? CENTER_SUPPORT.upiId;
-  const amountInr = order?.amountInr ?? application.fee;
-  const upiQuery =
-    order?.upiQuery ??
-    `pa=${encodeURIComponent(merchantVpa)}&pn=${encodeURIComponent(
+  const amountInr = normalizeCleanAmount(order?.amountInr ?? application.fee);
+  const qrPayload =
+    order?.qrPayload ||
+    `upi://pay?pa=${encodeURIComponent(merchantVpa)}&pn=${encodeURIComponent(
       "MSN COMMUNICATIONS"
     )}&am=${amountInr.toFixed(2)}&cu=INR&tr=${encodeURIComponent(
-      application.id
-    )}&tn=${encodeURIComponent(`${application.serviceTitle} - ${application.id}`)}`;
-  const upiUri = order?.upiUri ?? `upi://pay?${upiQuery}`;
+      order?.orderId ?? application.id
+    )}&tn=${encodeURIComponent(`${application.serviceTitle} - ${order?.orderId ?? application.id}`)}`;
 
-  const handleLaunchUpiApp = (app: "phonepe" | "gpay" | "paytm" | "navi" | "generic") => {
-    setError("");
-    setAppLaunchFailedNotice(false);
-    appLeftRef.current = false;
-    setPhase("pending");
-    setStatusMessage("Opening UPI app — return here after paying to verify automatically.");
-
-    const targetUrl = buildUpiAppUrl(device, app, upiQuery);
-
-    // If page remains visible after 2.6s, assume app isn't installed or scheme blocked → reveal QR fallback!
-    if (launchTimerRef.current !== null) {
-      window.clearTimeout(launchTimerRef.current);
+  // Official Cashfree Verified Merchant Checkout (replaces all raw unsigned UPI deep links)
+  const handleLaunchCashfreeCheckout = async () => {
+    if (!order?.cashfreePaymentSessionId) {
+      setError("Cashfree payment session is unavailable. Please retry creating the order.");
+      return;
     }
-    launchTimerRef.current = window.setTimeout(() => {
-      if (!appLeftRef.current && document.visibilityState === "visible") {
-        setAppLaunchFailedNotice(true);
-        setShowQrFallback(true);
-      }
-    }, 2600);
 
-    window.location.href = targetUrl;
+    setError("");
+    setStatusMessage("");
+    setLaunchingGateway(true);
+
+    try {
+      const cashfree = await load({
+        mode: order.cashfreeEnv === "sandbox" ? "sandbox" : "production",
+      });
+      setPhase("pending");
+      setStatusMessage("Complete payment in the verified Cashfree checkout window...");
+
+      const result = await cashfree.checkout({
+        paymentSessionId: order.cashfreePaymentSessionId,
+        redirectTarget: "_modal",
+      });
+
+      if (result.error) {
+        setPhase("checkout");
+        setStatusMessage("");
+        setError(result.error.message || "Payment checkout was closed or could not open.");
+        return;
+      }
+
+      // Immediately verify actual bank status from Cashfree backend API — never trust client callback alone!
+      await checkOrderStatus(order.orderId, true);
+    } catch (err) {
+      setPhase("checkout");
+      setError(
+        err instanceof Error ? err.message : "Failed to initialize Cashfree Checkout SDK."
+      );
+    } finally {
+      setLaunchingGateway(false);
+    }
   };
 
   const handleCopyVpa = () => {
@@ -410,7 +392,7 @@ export function PaymentModal({
     img.src = `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(svgData)))}`;
   };
 
-  const handleConfirmDirectPayment = async (opts?: { isUtrOnly?: boolean }) => {
+  const handleConfirmFallbackPayment = async () => {
     setError("");
     if (!order) return;
 
@@ -418,15 +400,15 @@ export function PaymentModal({
     let detail = merchantVpa;
     const cleanUtr = utrInput.replace(/\s+/g, "").trim();
 
-    if (opts?.isUtrOnly || method === "UPI") {
-      apiMethod = upiIdInput.trim() ? "UPI ID" : "UPI";
+    if (method === "UPI") {
+      apiMethod = upiIdInput.trim() ? "UPI ID" : "UPI QR";
       if (upiIdInput.trim() && !/^[\w.\-]{2,256}@[a-zA-Z]{2,64}$/.test(upiIdInput.trim())) {
         setError("Enter a valid UPI ID (e.g., name@okicici or 9876543210@ybl).");
         return;
       }
       if (!/^[A-Za-z0-9]{10,22}$/.test(cleanUtr)) {
         setError(
-          "Enter the 12-digit UPI UTR / Reference Number shown in PhonePe, GPay, Paytm, or Navi after paying."
+          "Enter the 12-digit UPI UTR / Transaction Reference Number shown after completing payment."
         );
         return;
       }
@@ -478,7 +460,7 @@ export function PaymentModal({
       finalizePaidState({
         orderId: order.orderId,
         transactionId: data.transactionId || cleanUtr || `TXN-${order.orderId}`,
-        amountInr: data.amountInr ?? amountInr,
+        amountInr: normalizeCleanAmount(data.amountInr ?? amountInr),
         method,
         detail,
         paidAt: data.paidAt || new Date().toISOString(),
@@ -494,7 +476,6 @@ export function PaymentModal({
     setError("");
     setStatusMessage("");
     setUtrInput("");
-    setAppLaunchFailedNotice(false);
     void createOrderForApp(application);
   };
 
@@ -504,47 +485,7 @@ export function PaymentModal({
     if (txn) onSuccessReceipt(txn);
   };
 
-  const upiApps: Array<{
-    id: "phonepe" | "gpay" | "paytm" | "navi";
-    label: string;
-    badge: string;
-    bgClass: string;
-    borderClass: string;
-    badgeClass: string;
-  }> = [
-    {
-      id: "phonepe",
-      label: "PhonePe",
-      badge: "Pe",
-      bgClass: "bg-[#5f259f]/10 hover:bg-[#5f259f]/20",
-      borderClass: "border-[#5f259f]/35",
-      badgeClass: "bg-[#5f259f] text-white",
-    },
-    {
-      id: "gpay",
-      label: "GPay",
-      badge: "G",
-      bgClass: "bg-[#4285F4]/10 hover:bg-[#4285F4]/20",
-      borderClass: "border-[#4285F4]/35",
-      badgeClass: "bg-white text-[#4285F4] ring-1 ring-slate-200",
-    },
-    {
-      id: "paytm",
-      label: "Paytm",
-      badge: "Pay",
-      bgClass: "bg-[#00BAF2]/10 hover:bg-[#00BAF2]/20",
-      borderClass: "border-[#00BAF2]/35",
-      badgeClass: "bg-[#002970] text-[#00BAF2]",
-    },
-    {
-      id: "navi",
-      label: "Navi",
-      badge: "N",
-      bgClass: "bg-emerald-500/10 hover:bg-emerald-500/20",
-      borderClass: "border-emerald-500/35",
-      badgeClass: "bg-emerald-600 text-white",
-    },
-  ];
+  const isCashfreeLive = Boolean(order?.gatewayMode === "cashfree" && order?.cashfreePaymentSessionId);
 
   return (
     <ModalShell
@@ -567,7 +508,7 @@ export function PaymentModal({
           <div>
             <h3 className="text-xl font-extrabold text-emerald-500">Payment Successful</h3>
             <p className="mt-1 text-xs text-[var(--text-muted)]">
-              Your payment is verified and locked to prevent duplicate charges.
+              Verified and locked so you will never be charged twice.
             </p>
           </div>
 
@@ -666,20 +607,16 @@ export function PaymentModal({
                 {order?.orderId ?? application.id}
               </p>
               <p>
-                {order?.gatewayMode === "cashfree"
-                  ? "Cashfree Live Checkout"
-                  : isMobileOrTablet
-                    ? device === "ipados"
-                      ? "iPad UPI Checkout"
-                      : device === "ios"
-                        ? "iPhone UPI Checkout"
-                        : "Android UPI Checkout"
+                {isCashfreeLive
+                  ? `Verified Cashfree (${order?.cashfreeEnv === "sandbox" ? "Sandbox" : "Live"})`
+                  : isTouchDevice
+                    ? "Mobile / Tablet Checkout"
                     : "Desktop Checkout"}
               </p>
             </div>
           </div>
 
-          {/* Pending verification banner when waiting for return from UPI app */}
+          {/* Pending verification spinner */}
           {phase === "pending" && (
             <div className="mb-4 rounded-2xl border border-sky-500/35 bg-sky-500/10 p-3.5 text-xs">
               <div className="flex items-center justify-between gap-2">
@@ -689,7 +626,7 @@ export function PaymentModal({
                 </div>
                 <button
                   type="button"
-                  onClick={() => void checkOrderStatus(true)}
+                  onClick={() => void checkOrderStatus(order?.orderId, true)}
                   disabled={verifying}
                   className="inline-flex h-7 items-center gap-1 rounded-lg border border-sky-500/30 bg-[var(--bg-surface-strong)] px-2.5 text-[11px] font-bold text-sky-600 dark:text-sky-300"
                 >
@@ -703,24 +640,65 @@ export function PaymentModal({
             </div>
           )}
 
-          {/* Payment Method Selector */}
+          {/* Primary Verified Cashfree Merchant Checkout Banner (eliminates unsigned deep-link declines) */}
+          {isCashfreeLive && (
+            <div className="mb-4 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 p-4 text-center">
+              <p className="flex items-center justify-center gap-1.5 text-xs font-extrabold text-emerald-600 dark:text-emerald-300">
+                <ShieldCheck className="h-4 w-4" />
+                Verified Merchant UPI, Cards &amp; Net Banking
+              </p>
+              <p className="mt-1 text-[11px] text-[var(--text-secondary)]">
+                Launches PhonePe, Google Pay, Paytm &amp; UPI via signed Cashfree merchant order
+                (no NPCI security declines or false limit errors).
+              </p>
+              <button
+                type="button"
+                onClick={() => void handleLaunchCashfreeCheckout()}
+                disabled={launchingGateway || orderLoading}
+                className="portal-btn-primary mt-3 w-full !py-3 text-sm font-bold"
+              >
+                {launchingGateway ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Opening Verified Checkout...
+                  </>
+                ) : (
+                  <>
+                    <Smartphone className="h-4 w-4" />
+                    Pay {formatINR(amountInr)} Securely (PhonePe / GPay / Cards)
+                  </>
+                )}
+              </button>
+            </div>
+          )}
+
+          {/* Honest Notice When Cashfree Credentials Are Not Yet Added in Vercel */}
+          {!orderLoading && order && !isCashfreeLive && (
+            <div className="mb-4 flex items-start gap-2.5 rounded-2xl border border-amber-500/35 bg-amber-500/10 p-3 text-left text-[11px] text-amber-800 dark:text-amber-200">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
+              <div>
+                <p className="font-bold">
+                  Cashfree Merchant Gateway Not Yet Connected (Unsigned UPI Links Disabled)
+                </p>
+                <p className="mt-0.5 leading-relaxed opacity-90">
+                  Direct <code className="font-mono">upi://</code> / <code className="font-mono">phonepe://</code>{" "}
+                  links are disabled because PhonePe &amp; Google Pay decline unsigned personal links
+                  for security reasons. Add{" "}
+                  <code className="font-mono font-bold">CASHFREE_APP_ID</code>,{" "}
+                  <code className="font-mono font-bold">CASHFREE_SECRET_KEY</code>, and{" "}
+                  <code className="font-mono font-bold">CASHFREE_ENV=production</code> in Vercel to
+                  activate verified merchant UPI Intent checkout automatically.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Seamless Fallback Tabs: QR / UPI ID, Net Banking, Card */}
           <div className="grid grid-cols-3 gap-2">
             {(
               [
-                {
-                  id: "UPI",
-                  label: isMobileOrTablet ? "UPI Apps / QR" : "UPI / QR",
-                  icon: isMobileOrTablet ? (
-                    <Smartphone className="h-4 w-4" />
-                  ) : (
-                    <QrCode className="h-4 w-4" />
-                  ),
-                },
-                {
-                  id: "Net Banking",
-                  label: "Net Banking",
-                  icon: <Building2 className="h-4 w-4" />,
-                },
+                { id: "UPI", label: "QR / UPI ID", icon: <QrCode className="h-4 w-4" /> },
+                { id: "Net Banking", label: "Net Banking", icon: <Building2 className="h-4 w-4" /> },
                 {
                   id: "Debit/Credit Card",
                   label: "Card",
@@ -749,105 +727,41 @@ export function PaymentModal({
 
           <div className="mt-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-4">
             {method === "UPI" && (
-              <div className="flex flex-col items-center text-center">
-                {/* Mobile Phones & Tablets (Android / iOS / iPadOS): Direct UPI App Intents + QR Fallback */}
-                {isMobileOrTablet ? (
-                  <div className="w-full space-y-3">
-                    <p className="text-xs font-semibold text-[var(--text-primary)]">
-                      Tap a UPI app to pay {formatINR(amountInr)} directly
-                    </p>
-                    <div className="grid w-full grid-cols-4 gap-2">
-                      {upiApps.map((app) => (
-                        <button
-                          key={app.id}
-                          type="button"
-                          disabled={orderLoading}
-                          onClick={() => handleLaunchUpiApp(app.id)}
-                          className={`flex min-h-[68px] flex-col items-center justify-center gap-1.5 rounded-xl border px-1.5 py-2.5 text-center transition active:scale-[0.96] disabled:opacity-60 ${app.bgClass} ${app.borderClass}`}
-                        >
-                          <span
-                            className={`flex h-8 w-8 items-center justify-center rounded-full text-[11px] font-extrabold shadow-sm ${app.badgeClass}`}
-                          >
-                            {app.badge}
-                          </span>
-                          <span className="text-[11px] font-bold text-[var(--text-primary)]">
-                            {app.label}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-
-                    <button
-                      type="button"
-                      disabled={orderLoading}
-                      onClick={() => handleLaunchUpiApp("generic")}
-                      className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-strong)] text-xs font-bold text-[var(--text-primary)] transition hover:border-emerald-500/40 active:scale-[0.98]"
-                    >
-                      <Smartphone className="h-4 w-4 text-emerald-500" />
-                      Open Any Installed UPI App ({formatINR(amountInr)})
-                    </button>
-
-                    {appLaunchFailedNotice && (
-                      <div className="flex items-start gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 p-2.5 text-left text-[11px] text-amber-700 dark:text-amber-300">
-                        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                        <span>
-                          App didn&apos;t open automatically? Scan or save the QR code below using
-                          any UPI app on your phone or another device.
-                        </span>
-                      </div>
+              <div className="flex flex-col items-center space-y-3 text-center">
+                <div ref={qrContainerRef} className="rounded-2xl bg-white p-3 shadow-md">
+                  <QRCodeSVG value={qrPayload} size={156} level="M" includeMargin={false} />
+                </div>
+                <p className="text-xs font-semibold text-[var(--text-primary)]">
+                  Scan QR Code with PhonePe, Google Pay, Paytm, or BHIM
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleCopyVpa}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--bg-surface-strong)] px-3 py-1.5 font-mono text-xs text-emerald-500 transition hover:opacity-85"
+                    title="Copy merchant UPI ID"
+                  >
+                    <span>{merchantVpa}</span>
+                    {copiedVpa ? (
+                      <Check className="h-3.5 w-3.5" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" />
                     )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDownloadQr}
+                    className="portal-btn-secondary !min-h-[32px] !px-3 !py-1 !text-[11px]"
+                  >
+                    Save QR Image
+                  </button>
+                </div>
 
-                    {/* Automatic QR Code Fallback Toggle on Mobile & Tablet */}
-                    <div className="border-t border-[var(--border-subtle)] pt-3">
-                      <button
-                        type="button"
-                        onClick={() => setShowQrFallback((v) => !v)}
-                        className="inline-flex items-center gap-1.5 text-xs font-bold text-sky-600 hover:underline dark:text-sky-400"
-                      >
-                        <QrCode className="h-3.5 w-3.5" />
-                        {showQrFallback
-                          ? "Hide QR Code Fallback"
-                          : "No UPI app installed? Scan QR Code to Pay"}
-                      </button>
-
-                      {showQrFallback && (
-                        <div className="mt-3 flex flex-col items-center gap-2">
-                          <div ref={qrContainerRef} className="rounded-2xl bg-white p-3 shadow-md">
-                            <QRCodeSVG value={upiUri} size={148} level="M" includeMargin={false} />
-                          </div>
-                          <button
-                            type="button"
-                            onClick={handleDownloadQr}
-                            className="portal-btn-secondary !min-h-[34px] !px-3 !py-1.5 !text-xs"
-                          >
-                            Save QR Code Image
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                ) : (
-                  /* Desktop / Laptop: Dynamic QR Code + UPI ID Entry */
-                  <div className="w-full space-y-3">
-                    <div className="flex flex-col items-center">
-                      <div ref={qrContainerRef} className="rounded-2xl bg-white p-3 shadow-md">
-                        <QRCodeSVG value={upiUri} size={156} level="M" includeMargin={false} />
-                      </div>
-                      <p className="mt-2.5 text-xs font-semibold text-[var(--text-primary)]">
-                        Scan with PhonePe, Google Pay, Paytm, Navi, or BHIM
-                      </p>
-                      <button
-                        type="button"
-                        onClick={handleDownloadQr}
-                        className="mt-1.5 text-[11px] font-bold text-sky-600 hover:underline dark:text-sky-400"
-                      >
-                        Download QR Image
-                      </button>
-                    </div>
-
-                    <div className="border-t border-[var(--border-subtle)] pt-3 text-left">
+                {!isCashfreeLive && (
+                  <div className="w-full space-y-2.5 border-t border-[var(--border-subtle)] pt-3 text-left">
+                    <div>
                       <label className="mb-1 block text-[11px] font-semibold text-[var(--text-secondary)]">
-                        Or enter your UPI ID (optional)
+                        Your UPI ID (optional)
                       </label>
                       <input
                         value={upiIdInput}
@@ -856,42 +770,18 @@ export function PaymentModal({
                         className="portal-input !py-2 !text-xs"
                       />
                     </div>
-                  </div>
-                )}
-
-                {/* Merchant VPA Copy Pill */}
-                <button
-                  type="button"
-                  onClick={handleCopyVpa}
-                  className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-[var(--bg-surface-strong)] px-3 py-1.5 font-mono text-xs text-emerald-500 transition hover:opacity-85"
-                  title="Click to copy merchant UPI ID"
-                >
-                  <span>{merchantVpa}</span>
-                  {copiedVpa ? (
-                    <Check className="h-3.5 w-3.5" />
-                  ) : (
-                    <Copy className="h-3.5 w-3.5" />
-                  )}
-                </button>
-
-                {/* Direct UPI UTR Confirmation (active whenever gatewayMode !== cashfree) */}
-                {order?.gatewayMode !== "cashfree" && (
-                  <div className="mt-3 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-strong)] p-3 text-left">
-                    <label className="mb-1 block text-[11px] font-bold text-[var(--text-primary)]">
-                      Paid via UPI? Enter 12-Digit UTR / Reference No.
-                    </label>
-                    <input
-                      value={utrInput}
-                      onChange={(e) => setUtrInput(e.target.value.replace(/\s+/g, ""))}
-                      placeholder="e.g. 436128904512"
-                      maxLength={22}
-                      inputMode="text"
-                      className="portal-input !py-2 font-mono !text-xs"
-                    />
-                    <p className="mt-1 text-[10px] text-[var(--text-muted)]">
-                      Found in PhonePe / GPay / Paytm / Navi transaction receipt after paying{" "}
-                      {formatINR(amountInr)}.
-                    </p>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-bold text-[var(--text-primary)]">
+                        12-Digit UTR / Transaction Reference Number
+                      </label>
+                      <input
+                        value={utrInput}
+                        onChange={(e) => setUtrInput(e.target.value.replace(/\s+/g, ""))}
+                        placeholder="e.g. 436128904512"
+                        maxLength={22}
+                        className="portal-input !py-2 font-mono !text-xs"
+                      />
+                    </div>
                   </div>
                 )}
               </div>
@@ -914,7 +804,9 @@ export function PaymentModal({
                   ))}
                 </select>
                 <p className="text-[11px] text-[var(--text-muted)]">
-                  Completes verified bank checkout and records transaction receipt immediately.
+                  {isCashfreeLive
+                    ? "Use the Pay Securely button above for live Net Banking via Cashfree."
+                    : "Manual bank fallback records payment after verification."}
                 </p>
               </div>
             )}
@@ -985,37 +877,40 @@ export function PaymentModal({
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
             <span className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
               <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />
-              {order?.gatewayMode === "cashfree"
-                ? "Verified Cashfree Gateway"
-                : "Order-locked UPI verification"}
+              {isCashfreeLive
+                ? "Verified Cashfree Merchant Checkout"
+                : "No unsigned UPI deep links"}
             </span>
-            <button
-              type="button"
-              onClick={() =>
-                method === "UPI" && order?.gatewayMode === "cashfree"
-                  ? void checkOrderStatus(true)
-                  : void handleConfirmDirectPayment({ isUtrOnly: method === "UPI" })
-              }
-              disabled={verifying || orderLoading}
-              className="portal-btn-primary !px-5 !py-2.5"
-            >
-              {verifying ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  Verifying Payment...
-                </>
-              ) : method === "UPI" && order?.gatewayMode === "cashfree" ? (
-                <>
-                  <RefreshCw className="h-4 w-4" />
-                  Check Payment Status
-                </>
-              ) : (
-                <>
-                  <CheckCircle2 className="h-4 w-4" />
-                  {method === "UPI" ? "Verify & Confirm Payment" : `Pay ${formatINR(amountInr)}`}
-                </>
-              )}
-            </button>
+            {isCashfreeLive ? (
+              <button
+                type="button"
+                onClick={() => void checkOrderStatus(order?.orderId, true)}
+                disabled={verifying || orderLoading}
+                className="portal-btn-secondary !px-4 !py-2 text-xs font-bold"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${verifying ? "animate-spin" : ""}`} />
+                Check Payment Status
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void handleConfirmFallbackPayment()}
+                disabled={verifying || orderLoading || !order}
+                className="portal-btn-primary !px-5 !py-2.5"
+              >
+                {verifying ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Verifying...
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle2 className="h-4 w-4" />
+                    {method === "UPI" ? "Verify UTR & Confirm" : `Confirm ${formatINR(amountInr)}`}
+                  </>
+                )}
+              </button>
+            )}
           </div>
         </>
       )}

@@ -36,6 +36,21 @@ export interface CashfreeOrderStatusResult {
   failureReason?: string;
 }
 
+export function normalizeInrAmount(value: unknown): number | null {
+  if (typeof value === "number") {
+    if (!Number.isFinite(value) || value <= 0 || value > 100000) return null;
+    return Math.round(value * 100) / 100;
+  }
+  if (typeof value === "string") {
+    const cleaned = value.replace(/[₹,\s]/g, "").trim();
+    if (!/^\d+(\.\d{1,2})?$/.test(cleaned)) return null;
+    const parsed = Number.parseFloat(cleaned);
+    if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 100000) return null;
+    return Math.round(parsed * 100) / 100;
+  }
+  return null;
+}
+
 export async function createCashfreeOrder(input: {
   orderId: string;
   amountInr: number;
@@ -50,6 +65,11 @@ export async function createCashfreeOrder(input: {
   const cfg = getCashfreeConfig();
   if (!cfg.configured) {
     return { ok: false, error: "Cashfree credentials are not configured." };
+  }
+
+  const cleanAmount = normalizeInrAmount(input.amountInr);
+  if (cleanAmount === null) {
+    return { ok: false, error: "Invalid order amount. Must be a positive INR value (max 2 decimals)." };
   }
 
   const safePhone = input.customerPhone.replace(/\D/g, "").slice(-10) || "9999999999";
@@ -68,7 +88,7 @@ export async function createCashfreeOrder(input: {
       },
       body: JSON.stringify({
         order_id: input.orderId,
-        order_amount: Number(input.amountInr.toFixed(2)),
+        order_amount: Number(cleanAmount.toFixed(2)),
         order_currency: "INR",
         order_note: input.orderNote.slice(0, 120),
         customer_details: {
