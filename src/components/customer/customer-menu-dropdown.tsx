@@ -94,7 +94,6 @@ export function CustomerMenuDropdown({
     state,
     t,
     setLanguage,
-    switchRole,
     signOut,
     sendCustomerReply,
     sendCustomerSupportMessage,
@@ -438,35 +437,17 @@ export function CustomerMenuDropdown({
                 <span>Message Alert / SMS Alert</span>
               </button>
             )}
-            <div className="px-3 pt-1">
-              <p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                Switch Role
-              </p>
-              <div className="grid grid-cols-[1fr_0.9fr_1.4fr] gap-1">
-                {(["customer", "owner", "admin"] as const).map((r) => (
-                  <button
-                    key={r}
-                    type="button"
-                    onClick={() => {
-                      onCloseAll();
-                      switchRole(r);
-                    }}
-                    className={`whitespace-nowrap rounded-md px-1.5 py-1 text-[10px] font-bold transition ${
-                      user.role === r
-                        ? "pill-nav-active"
-                        : "bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                    }`}
-                  >
-                    {r === "admin" ? "Super Admin" : r === "owner" ? "Owner" : "Customer"}
-                  </button>
-                ))}
-              </div>
-            </div>
           </div>
         )}
 
         {/* Sign Out / Sign In (Guest Mode) */}
-        <div className="mt-2 border-t border-[var(--border-subtle)] pt-1.5">
+        <div
+          className={
+            user.role === "admin" || user.role === "owner"
+              ? "mt-0.5 pt-0.5"
+              : "mt-2 border-t border-[var(--border-subtle)] pt-1.5"
+          }
+        >
           <button
             type="button"
             onClick={() => {

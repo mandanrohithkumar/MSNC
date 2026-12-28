@@ -33,7 +33,6 @@ import {
 import {
   APPLICATION_STATUS_OPTIONS,
   CENTER_SUPPORT,
-  ROLE_META,
   SUPPORT_HOTLINE,
   formatDateTime,
   formatINR,
@@ -46,7 +45,6 @@ import type {
   Language,
   ServiceItem,
   TransactionRecord,
-  UserRole,
 } from "@/lib/types";
 import { ModalShell } from "../modals/modal-shell";
 import { PaymentBadge, StatusBadge } from "../status-badge";
@@ -88,7 +86,6 @@ export function AdminDashboard({
     clearAuditLogs,
     toggleTheme,
     setLanguage,
-    switchRole,
     signOut,
     resetDemoData,
   } = usePortal();
@@ -819,29 +816,10 @@ export function AdminDashboard({
 
               <div className="locker-section-card space-y-4">
                 <h2 className="text-lg font-extrabold text-[var(--text-primary)]">
-                  Workspace Role Switch &amp; System Controls
+                  System Controls
                 </h2>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                  {(["customer", "owner", "admin"] as UserRole[]).map((role) => (
-                    <button
-                      key={role}
-                      type="button"
-                      onClick={() => switchRole(role)}
-                      className={`rounded-xl border px-3 py-2.5 text-left text-xs font-bold transition ${
-                        state.currentUser?.role === role
-                          ? "pill-nav-active"
-                          : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-sky-400"
-                      }`}
-                    >
-                      <p>{ROLE_META[role].label}</p>
-                      <p className="mt-0.5 text-[10px] font-normal opacity-80">
-                        {ROLE_META[role].subtitle}
-                      </p>
-                    </button>
-                  ))}
-                </div>
 
-                <div className="flex flex-wrap gap-2 pt-2">
+                <div className="flex flex-wrap gap-2">
                   {onOpenProfile && (
                     <button
                       type="button"

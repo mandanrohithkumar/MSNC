@@ -16,7 +16,6 @@ import {
   ShieldCheck,
   Sun,
   User,
-  Users,
 } from "lucide-react";
 import { CENTER_SUPPORT, ROLE_META } from "@/lib/constants";
 import { usePortal } from "@/lib/portal-store";
@@ -71,7 +70,6 @@ export function Navbar({
     unreadInboxCount,
     toggleTheme,
     setLanguage,
-    switchRole,
     signOut,
     resetDemoData,
     addSearchHistory,
@@ -211,15 +209,8 @@ export function Navbar({
     { code: "hi", label: "हिन्दी" },
   ];
 
-  const roles: Array<{ role: UserRole; label: string }> = [
-    { role: "customer", label: "Customer" },
-    { role: "owner", label: "Owner (Operator)" },
-    { role: "admin", label: "Super Admin" },
-  ];
-
   const roleMeta = ROLE_META[user.role];
   const isOwnerSession = user.role === "owner";
-  const canSeeRoleSwitcher = user.role === "owner" || user.role === "admin";
 
   const ownerTabs: Array<{ id: OwnerNavSection; label: string; mobileLabel: string }> = [
     { id: "meeseva", label: "MeeSeva", mobileLabel: "MeeSeva" },
@@ -694,37 +685,7 @@ export function Navbar({
                   />
                 </div>
 
-                {canSeeRoleSwitcher && (
-                  <div className="my-2 border-t border-[var(--border-subtle)] pt-2">
-                    <p className="flex items-center gap-1.5 px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                      <Users className="h-3.5 w-3.5" />
-                      {t.switchRole}
-                    </p>
-                    <div className="grid grid-cols-1 gap-0.5">
-                      {roles.map((r) => (
-                        <button
-                          key={r.role}
-                          type="button"
-                          onClick={() => {
-                            setMenuOpen(false);
-                            switchRole(r.role);
-                          }}
-                          className={`flex items-center justify-between rounded-lg px-3 py-1.5 text-left text-xs font-medium transition ${user.role === r.role
-                            ? "pill-nav-active"
-                            : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
-                            }`}
-                        >
-                          <span>{r.label}</span>
-                          {user.role === r.role && (
-                            <span className="h-1.5 w-1.5 rounded-full bg-current" />
-                          )}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                <div className="border-t border-[var(--border-subtle)] pt-1.5">
+                <div className="mt-1.5 border-t border-[var(--border-subtle)] pt-1.5">
                   <MenuItem
                     icon={<RotateCcw className="h-4 w-4 text-amber-400" />}
                     label={t.resetDemo}
