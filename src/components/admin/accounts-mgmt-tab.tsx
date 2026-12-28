@@ -284,16 +284,24 @@ export function AccountsMgmtTab() {
     [filteredCustomers]
   );
 
-  // Reset pagination when search changes
+  // Reset pagination when search or active directory tab changes
   useEffect(() => {
     setGooglePage(1);
     setPhonePage(1);
-  }, [searchQuery]);
+  }, [searchQuery, directoryRole]);
 
   const googleTotalPages = Math.max(1, Math.ceil(filteredGoogleCustomers.length / CUSTOMERS_PER_PAGE));
   const phoneTotalPages = Math.max(1, Math.ceil(filteredPhoneCustomers.length / CUSTOMERS_PER_PAGE));
-  const safeGooglePage = Math.min(googlePage, googleTotalPages);
-  const safePhonePage = Math.min(phonePage, phoneTotalPages);
+  const safeGooglePage = Math.min(Math.max(1, googlePage), googleTotalPages);
+  const safePhonePage = Math.min(Math.max(1, phonePage), phoneTotalPages);
+
+  useEffect(() => {
+    if (googlePage !== safeGooglePage) setGooglePage(safeGooglePage);
+  }, [googlePage, safeGooglePage]);
+
+  useEffect(() => {
+    if (phonePage !== safePhonePage) setPhonePage(safePhonePage);
+  }, [phonePage, safePhonePage]);
 
   const pagedGoogleCustomers = useMemo(() => {
     const start = (safeGooglePage - 1) * CUSTOMERS_PER_PAGE;
@@ -349,6 +357,8 @@ export function AccountsMgmtTab() {
 
   const handleRefresh = () => {
     setRefreshing(true);
+    setGooglePage(1);
+    setPhonePage(1);
     setNowMs(Date.now());
     refreshDirectory();
     void fetchServerLogins().finally(() => {
@@ -1186,12 +1196,12 @@ function CustomerPaginationBar({
   const end = Math.min(totalItems, page * pageSize);
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-elevated)]/70 px-4 py-2.5 text-[11px]">
+    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-elevated)]/70 px-3 py-2 text-[11px] sm:px-4 sm:py-2.5">
       <button
         type="button"
         disabled={page <= 1}
         onClick={onPrev}
-        className="portal-btn-secondary !h-8 !rounded-lg !px-2.5 !text-[11px] font-bold disabled:cursor-not-allowed disabled:opacity-40"
+        className="portal-btn-secondary !h-8 cursor-pointer !rounded-lg !px-2.5 !text-[11px] font-bold transition hover:border-sky-500/60 hover:bg-sky-500/10 hover:text-sky-600 active:scale-95 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-40 dark:hover:text-sky-300"
       >
         <ArrowLeft className="h-3.5 w-3.5" />
         <span>Prev</span>
@@ -1205,7 +1215,7 @@ function CustomerPaginationBar({
         type="button"
         disabled={page >= totalPages}
         onClick={onNext}
-        className="portal-btn-secondary !h-8 !rounded-lg !px-2.5 !text-[11px] font-bold disabled:cursor-not-allowed disabled:opacity-40"
+        className="portal-btn-secondary !h-8 cursor-pointer !rounded-lg !px-2.5 !text-[11px] font-bold transition hover:border-sky-500/60 hover:bg-sky-500/10 hover:text-sky-600 active:scale-95 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-40 dark:hover:text-sky-300"
       >
         <span>Next</span>
         <ArrowRight className="h-3.5 w-3.5" />

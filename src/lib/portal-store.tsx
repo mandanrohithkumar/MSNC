@@ -3304,6 +3304,26 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         postCrossTabSync("CUSTOMER_REPLY", applicationId);
         return nextState;
       });
+      void fetch("/api/messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          senderId: sender.id,
+          senderName: sender.name,
+          senderEmail: sender.email,
+          senderPhone: sender.phone,
+          senderRole: "customer",
+          recipientId: app.ownerId || matchedStaff?.id || "ALL_OWNERS",
+          recipientName: app.ownerName || matchedStaff?.name || "Assigned Owner",
+          recipientEmail: recipientOwnerEmail || "",
+          recipientRole: "owner",
+          applicationId,
+          subject: trimmedSubject,
+          body: trimmed,
+        }),
+      }).catch(() => {
+        // non-fatal; local thread still updated
+      });
       pushToast("Message Sent", `Delivered to ${recipientOwnerEmail ?? app.ownerName ?? "Assigned Owner"}.`, "success");
       return true;
     },
@@ -3362,6 +3382,25 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         safeWriteAppState(nextState);
         postCrossTabSync("CUSTOMER_SUPPORT_MESSAGE", outboxEntry.id);
         return nextState;
+      });
+      void fetch("/api/messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          senderId: sender.id,
+          senderName: sender.name,
+          senderEmail: sender.email,
+          senderPhone: sender.phone,
+          senderRole: "customer",
+          recipientId: ROOT_SUPER_ADMIN_ACCOUNT.id,
+          recipientName: CUSTOMER_HELP_SUPPORT.ownerName,
+          recipientEmail: CUSTOMER_HELP_SUPPORT.email,
+          recipientRole: "super_admin",
+          subject: trimmedSubject,
+          body: trimmed,
+        }),
+      }).catch(() => {
+        // non-fatal; local outbox still updated
       });
       pushToast("Message Sent", `Delivered to ${CUSTOMER_HELP_SUPPORT.email}.`, "success");
       return true;
@@ -3906,6 +3945,27 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
   );
 
   const t = TRANSLATIONS[state.language];
+
+  // Keep public safe staff directory (Owners & Super Admins) synced to /api/messages for customer Outbox picker
+  useEffect(() => {
+    if (!hydrated || !state.currentUser) return;
+    if (state.currentUser.role !== "admin" && state.currentUser.role !== "owner") return;
+    const staffPayload = state.staffAccounts.map((s) => ({
+      id: s.id,
+      name: s.name,
+      email: s.email,
+      role: normalizeStaffRole(s.role) === "admin" ? "super_admin" : "owner",
+      avatarInitials: s.avatarInitials,
+      isOnline: Boolean(s.isOnline),
+    }));
+    void fetch("/api/messages", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "sync_staff", staff: staffPayload }),
+    }).catch(() => {
+      // non-fatal
+    });
+  }, [hydrated, state.currentUser?.role, state.staffAccounts]);
 
   const value = useMemo<PortalContextValue>(
     () => ({

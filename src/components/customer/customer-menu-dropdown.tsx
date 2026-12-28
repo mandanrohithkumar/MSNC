@@ -744,42 +744,163 @@ function ProfileFlyoutContent({
   );
 }
 
+interface DirectStaffRecipient {
+  id: string;
+  name: string;
+  email: string;
+  role: "owner" | "super_admin";
+  avatarInitials: string;
+  isOnline?: boolean;
+}
+
+interface ServerCustomerDirectMessage {
+  id: string;
+  senderId: string;
+  senderName: string;
+  senderEmail: string;
+  senderRole: "customer" | "owner" | "super_admin";
+  recipientId: string;
+  recipientName: string;
+  recipientEmail: string;
+  recipientRole: "customer" | "owner" | "super_admin";
+  applicationId?: string;
+  subject?: string;
+  body: string;
+  status: "Sent" | "Delivered" | "Read";
+  createdAt: string;
+}
+
 function InboxOutboxFlyoutContent({
   user,
   threads,
   supportOutbox,
   staffAccounts,
-  onSendReply,
-  onSendSupportMessage,
   onMarkRead,
   onClose,
 }: {
   user: UserAccount;
   threads: ApplicationRecord[];
   supportOutbox: CustomerOutboxRecord[];
-  staffAccounts: Array<{ id: string; name: string; email: string }>;
+  staffAccounts: Array<{
+    id: string;
+    name: string;
+    email: string;
+    role?: string;
+    avatarInitials?: string;
+    isOnline?: boolean;
+  }>;
   onSendReply: (applicationId: string, body: string, subject?: string) => boolean;
   onSendSupportMessage: (body: string, subject?: string) => boolean;
   onMarkRead: (applicationId: string) => void;
   onClose: () => void;
 }) {
-  const SUPPORT_TARGET = "__general_support__";
   const [activeBox, setActiveBox] = useState<"inbox" | "outbox">("inbox");
-  const [recipientId, setRecipientId] = useState<string>(threads[0]?.id ?? SUPPORT_TARGET);
+  const [selectedRecipient, setSelectedRecipient] = useState<DirectStaffRecipient | null>(null);
   const [subject, setSubject] = useState("");
   const [draft, setDraft] = useState("");
-  // Keep initial unread message IDs highlighted briefly before marking read
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState("");
+  const [serverMessages, setServerMessages] = useState<ServerCustomerDirectMessage[]>([]);
+  const [serverOwners, setServerOwners] = useState<DirectStaffRecipient[]>([]);
+  const [serverAdmins, setServerAdmins] = useState<DirectStaffRecipient[]>([]);
   const [recentlyUnreadIds, setRecentlyUnreadIds] = useState<string[]>([]);
 
+  const fetchCustomerMessages = useCallback(async () => {
+    try {
+      const params = new URLSearchParams({
+        viewerRole: "customer",
+        viewerId: user.id,
+        viewerEmail: user.email,
+      });
+      const res = await fetch(`/api/messages?${params.toString()}`, { cache: "no-store" });
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        ok?: boolean;
+        messages?: ServerCustomerDirectMessage[];
+        staff?: {
+          owners?: DirectStaffRecipient[];
+          superAdmins?: DirectStaffRecipient[];
+        };
+      };
+      if (data.ok) {
+        if (Array.isArray(data.messages)) setServerMessages(data.messages);
+        if (Array.isArray(data.staff?.owners)) setServerOwners(data.staff.owners);
+        if (Array.isArray(data.staff?.superAdmins)) setServerAdmins(data.staff.superAdmins);
+      }
+    } catch {
+      // keep local fallback
+    }
+  }, [user.id, user.email]);
+
   useEffect(() => {
-    if (threads.length === 0) {
-      setRecipientId(SUPPORT_TARGET);
-      return;
+    void fetchCustomerMessages();
+    const id = window.setInterval(() => {
+      void fetchCustomerMessages();
+    }, 6000);
+    return () => window.clearInterval(id);
+  }, [fetchCustomerMessages]);
+
+  // Merge active Owners & Super Admins from server + local staff directory (deduplicated by email)
+  const { activeOwners, activeSuperAdmins } = useMemo(() => {
+    const ownerMap = new Map<string, DirectStaffRecipient>();
+    const adminMap = new Map<string, DirectStaffRecipient>();
+
+    const makeInitials = (name: string, existing?: string) =>
+      existing ||
+      name
+        .trim()
+        .split(/\s+/)
+        .slice(0, 2)
+        .map((p) => p[0]?.toUpperCase() ?? "")
+        .join("") ||
+      "MS";
+
+    for (const s of [...serverOwners, ...serverAdmins]) {
+      if (!s?.email) continue;
+      const key = s.email.toLowerCase();
+      if (s.role === "super_admin") {
+        adminMap.set(key, { ...s, avatarInitials: makeInitials(s.name, s.avatarInitials) });
+      } else {
+        ownerMap.set(key, { ...s, avatarInitials: makeInitials(s.name, s.avatarInitials) });
+      }
     }
-    if (recipientId !== SUPPORT_TARGET && !threads.some((t) => t.id === recipientId)) {
-      setRecipientId(threads[0].id);
+
+    for (const s of staffAccounts) {
+      if (!s?.email) continue;
+      const key = s.email.toLowerCase();
+      const rawRole = (s.role ?? "").toLowerCase();
+      const isAdmin = rawRole === "admin" || rawRole === "super_admin";
+      const entry: DirectStaffRecipient = {
+        id: s.id,
+        name: s.name,
+        email: s.email,
+        role: isAdmin ? "super_admin" : "owner",
+        avatarInitials: makeInitials(s.name, s.avatarInitials),
+        isOnline: Boolean(s.isOnline),
+      };
+      if (isAdmin) {
+        if (!adminMap.has(key)) adminMap.set(key, entry);
+      } else {
+        if (!ownerMap.has(key)) ownerMap.set(key, entry);
+      }
     }
-  }, [threads, recipientId]);
+
+    if (adminMap.size === 0) {
+      adminMap.set(CUSTOMER_HELP_SUPPORT.email.toLowerCase(), {
+        id: "ADMIN-ROOT-01",
+        name: CUSTOMER_HELP_SUPPORT.ownerName,
+        email: CUSTOMER_HELP_SUPPORT.email,
+        role: "super_admin",
+        avatarInitials: "MR",
+        isOnline: false,
+      });
+    }
+
+    return {
+      activeOwners: Array.from(ownerMap.values()),
+      activeSuperAdmins: Array.from(adminMap.values()),
+    };
+  }, [serverOwners, serverAdmins, staffAccounts]);
 
   const resolveOwner = useCallback(
     (app: ApplicationRecord) => {
@@ -796,27 +917,50 @@ function InboxOutboxFlyoutContent({
     [staffAccounts]
   );
 
-  // Incoming messages strictly from assigned owners on this customer's accepted tasks
+  // Incoming messages: combine server direct replies + accepted task owner messages
   const incomingItems = useMemo(() => {
+    const seenIds = new Set<string>();
     const list: Array<{
       id: string;
       appId: string;
       serviceTitle: string;
       senderName: string;
+      senderRoleLabel?: string;
       ownerEmail: string;
       body: string;
       isUnread: boolean;
       createdAt: string;
     }> = [];
+
+    for (const m of serverMessages) {
+      if (m.recipientRole !== "customer") continue;
+      if (seenIds.has(m.id)) continue;
+      seenIds.add(m.id);
+      list.push({
+        id: m.id,
+        appId: m.applicationId || (m.senderRole === "super_admin" ? "Super Admin" : "Owner"),
+        serviceTitle: m.subject || "Direct Reply",
+        senderName: m.senderName,
+        senderRoleLabel: m.senderRole === "super_admin" ? "Super Admin" : "Owner",
+        ownerEmail: m.senderEmail,
+        body: m.body,
+        isUnread: m.status !== "Read",
+        createdAt: m.createdAt,
+      });
+    }
+
     for (const app of threads) {
       const owner = resolveOwner(app);
       for (const m of app.messages ?? []) {
         if (m.senderRole === "owner" || m.senderRole === "system") {
+          if (seenIds.has(m.id)) continue;
+          seenIds.add(m.id);
           list.push({
             id: m.id,
             appId: app.id,
             serviceTitle: app.serviceTitle,
             senderName: m.senderName || owner.name,
+            senderRoleLabel: m.senderRole === "owner" ? "Owner" : "System",
             ownerEmail: m.senderEmail || owner.email,
             body: m.body,
             isUnread: !m.isReadByCustomer,
@@ -828,54 +972,96 @@ function InboxOutboxFlyoutContent({
     return list.sort(
       (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
     );
-  }, [threads, resolveOwner]);
+  }, [serverMessages, threads, resolveOwner]);
 
   const unreadCount = useMemo(
     () => incomingItems.filter((item) => item.isUnread).length,
     [incomingItems]
   );
 
-  // Capture unread IDs and mark read shortly after viewing Inbox
   useEffect(() => {
     if (activeBox !== "inbox" || unreadCount === 0) return;
     const unreadIds = incomingItems.filter((i) => i.isUnread).map((i) => i.id);
     setRecentlyUnreadIds((prev) => Array.from(new Set([...prev, ...unreadIds])));
     const appIdsToMark = Array.from(
-      new Set(incomingItems.filter((i) => i.isUnread).map((i) => i.appId))
+      new Set(
+        incomingItems
+          .filter((i) => i.isUnread && i.appId.startsWith("MSN-"))
+          .map((i) => i.appId)
+      )
     );
+    const serverUnreadIds = serverMessages
+      .filter((m) => m.recipientRole === "customer" && m.status !== "Read")
+      .map((m) => m.id);
     const timer = window.setTimeout(() => {
       appIdsToMark.forEach((appId) => onMarkRead(appId));
+      if (serverUnreadIds.length > 0) {
+        void fetch("/api/messages", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ids: serverUnreadIds,
+            viewerRole: "customer",
+            viewerId: user.id,
+            viewerEmail: user.email,
+          }),
+        }).catch(() => {
+          // ignore
+        });
+      }
     }, 1200);
     return () => window.clearTimeout(timer);
-  }, [activeBox, unreadCount, incomingItems, onMarkRead]);
+  }, [activeBox, unreadCount, incomingItems, serverMessages, onMarkRead, user.id, user.email]);
 
-  // Sent messages strictly linked to the logged-in customer (task replies + support outbox)
+  // Sent messages: combine server direct messages + local task replies + support outbox
   const sentItems = useMemo(() => {
     const emailLower = user.email.toLowerCase();
+    const seenIds = new Set<string>();
     const list: Array<{
       id: string;
       recipientName: string;
       recipientEmail: string;
+      recipientRoleLabel: "Owner" | "Super Admin";
+      status: "Sent" | "Delivered" | "Read";
       taskRef?: string;
       subject?: string;
       body: string;
       createdAt: string;
     }> = [];
 
+    for (const m of serverMessages) {
+      if (m.senderRole !== "customer") continue;
+      seenIds.add(m.id);
+      list.push({
+        id: m.id,
+        recipientName: m.recipientName,
+        recipientEmail: m.recipientEmail,
+        recipientRoleLabel: m.recipientRole === "super_admin" ? "Super Admin" : "Owner",
+        status: m.status,
+        taskRef: m.applicationId,
+        subject: m.subject,
+        body: m.body,
+        createdAt: m.createdAt,
+      });
+    }
+
     for (const app of threads) {
       const owner = resolveOwner(app);
       for (const m of app.messages ?? []) {
-        if (m.senderRole !== "customer") continue;
+        if (m.senderRole !== "customer" || seenIds.has(m.id)) continue;
         const belongsToUser =
           m.senderId === user.id ||
           (m.senderEmail && m.senderEmail.toLowerCase() === emailLower) ||
           app.customerId === user.id ||
           app.customerEmail.toLowerCase() === emailLower;
         if (!belongsToUser) continue;
+        seenIds.add(m.id);
         list.push({
           id: m.id,
           recipientName: owner.name,
           recipientEmail: m.recipientEmail || owner.email,
+          recipientRoleLabel: "Owner",
+          status: "Sent",
           taskRef: app.id,
           subject: m.templateTag,
           body: m.body,
@@ -885,13 +1071,17 @@ function InboxOutboxFlyoutContent({
     }
 
     for (const rec of supportOutbox) {
+      if (seenIds.has(rec.id)) continue;
       const belongsToUser =
         rec.customerId === user.id || rec.customerEmail.toLowerCase() === emailLower;
       if (!belongsToUser) continue;
+      seenIds.add(rec.id);
       list.push({
         id: rec.id,
         recipientName: rec.recipientName,
         recipientEmail: rec.recipientEmail,
+        recipientRoleLabel: "Super Admin",
+        status: "Sent",
         taskRef: rec.applicationId,
         subject: rec.subject,
         body: rec.body,
@@ -902,30 +1092,51 @@ function InboxOutboxFlyoutContent({
     return list.sort(
       (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
     );
-  }, [threads, supportOutbox, resolveOwner, user.id, user.email]);
+  }, [serverMessages, threads, supportOutbox, resolveOwner, user.id, user.email]);
 
-  const selectedThread = useMemo(
-    () =>
-      recipientId === SUPPORT_TARGET
-        ? null
-        : threads.find((t) => t.id === recipientId) ?? threads[0] ?? null,
-    [recipientId, threads]
-  );
-
-  const selectedOwner = selectedThread ? resolveOwner(selectedThread) : null;
-
-  const handleSend = (e: React.FormEvent) => {
+  const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSendError("");
     const trimmed = draft.trim();
-    if (!trimmed) return;
+    if (!trimmed || !selectedRecipient) return;
     const cleanSubject = subject.trim() || undefined;
-    const ok =
-      selectedThread && recipientId !== SUPPORT_TARGET
-        ? onSendReply(selectedThread.id, trimmed, cleanSubject)
-        : onSendSupportMessage(trimmed, cleanSubject);
-    if (ok) {
+
+    setSending(true);
+    try {
+      const res = await fetch("/api/messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          senderId: user.id,
+          senderName: user.name,
+          senderEmail: user.email,
+          senderPhone: user.phone,
+          senderRole: "customer",
+          recipientId: selectedRecipient.id,
+          recipientName: selectedRecipient.name,
+          recipientEmail: selectedRecipient.email,
+          recipientRole: selectedRecipient.role,
+          subject: cleanSubject,
+          body: trimmed,
+        }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        message?: ServerCustomerDirectMessage;
+        error?: string;
+      };
+      if (!res.ok || !data.ok || !data.message) {
+        setSendError(data.error || "Could not send message. Please try again.");
+        return;
+      }
+      setServerMessages((prev) => [data.message!, ...prev]);
       setDraft("");
       setSubject("");
+      setSelectedRecipient(null);
+    } catch {
+      setSendError("Network error. Please retry.");
+    } finally {
+      setSending(false);
     }
   };
 
@@ -934,7 +1145,7 @@ function InboxOutboxFlyoutContent({
       <FlyoutHeader
         icon={<Inbox className="h-4 w-4 text-emerald-500" />}
         title="Inbox / Outbox"
-        subtitle="Assigned owner messaging"
+        subtitle="Direct Owner & Super Admin chat"
         onClose={onClose}
       />
 
@@ -942,7 +1153,6 @@ function InboxOutboxFlyoutContent({
       <div className="mb-2.5 grid shrink-0 grid-cols-2 gap-2">
         <button
           type="button"
-          onMouseEnter={() => setActiveBox("inbox")}
           onClick={() => setActiveBox("inbox")}
           aria-pressed={activeBox === "inbox"}
           className={`flex flex-col items-start rounded-xl border px-3 py-2 text-left transition ${
@@ -972,7 +1182,6 @@ function InboxOutboxFlyoutContent({
 
         <button
           type="button"
-          onMouseEnter={() => setActiveBox("outbox")}
           onClick={() => setActiveBox("outbox")}
           aria-pressed={activeBox === "outbox"}
           className={`flex flex-col items-start rounded-xl border px-3 py-2 text-left transition ${
@@ -993,20 +1202,16 @@ function InboxOutboxFlyoutContent({
         </button>
       </div>
 
-      {/* INBOX VIEW: Incoming Messages from Assigned Owner */}
+      {/* INBOX VIEW */}
       {activeBox === "inbox" ? (
-        threads.length === 0 ? (
-          <div className="flex min-h-0 flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-5 text-center">
-            <MessageSquare className="h-7 w-7 text-[var(--text-muted)]" />
-            <p className="mt-2.5 text-xs font-medium leading-relaxed text-[var(--text-secondary)]">
-              No owner has accepted a task yet. Incoming replies from your assigned owner will appear here.
-            </p>
-          </div>
-        ) : incomingItems.length === 0 ? (
+        incomingItems.length === 0 ? (
           <div className="flex min-h-0 flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-5 text-center">
             <Inbox className="h-7 w-7 text-[var(--text-muted)]" />
             <p className="mt-2 text-xs font-semibold text-[var(--text-primary)]">
               No incoming messages yet.
+            </p>
+            <p className="mt-1 text-[10.5px] text-[var(--text-muted)]">
+              Replies from Owners &amp; Super Admins appear here live.
             </p>
           </div>
         ) : (
@@ -1051,7 +1256,7 @@ function InboxOutboxFlyoutContent({
                       data-no-translate="true"
                       className="shrink-0 rounded-md bg-[var(--bg-surface-strong)] px-1.5 py-0.5 font-mono font-semibold text-sky-500"
                     >
-                      {msg.appId}
+                      {msg.senderRoleLabel || msg.appId}
                     </span>
                     <span className="truncate text-[var(--text-muted)]">
                       {msg.serviceTitle}
@@ -1073,100 +1278,143 @@ function InboxOutboxFlyoutContent({
           </div>
         )
       ) : (
-        /* OUTBOX VIEW: Built-in Message Compose & Sent Log System */
+        /* OUTBOX VIEW: Recipient Picker (Owners & Super Admins by Name) + Composer + Sent Log */
         <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-0.5">
-          {/* Compose Form */}
-          <form
-            onSubmit={handleSend}
-            className="shrink-0 space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5"
-          >
-            {/* Recipient Selector / Info Banner */}
-            <div>
-              <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
-                Recipient
-              </p>
-              {threads.length === 0 ? (
-                <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-[10px]">
-                  <p className="font-bold text-[var(--text-primary)]">
-                    General Support ·{" "}
-                    <span data-no-translate="true" className="font-mono text-amber-500">
-                      {CUSTOMER_HELP_SUPPORT.email}
-                    </span>
+          {!selectedRecipient ? (
+            <div className="shrink-0 space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5">
+              {/* Section A: Message to Owners */}
+              <div>
+                <p className="mb-1 flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
+                  <UserCheck className="h-3 w-3" />
+                  <span>Message to Owners</span>
+                </p>
+                {activeOwners.length === 0 ? (
+                  <p className="rounded-lg border border-dashed border-[var(--border-subtle)] px-2 py-1.5 text-[10px] text-[var(--text-muted)]">
+                    No active Owners available right now.
                   </p>
-                  <p className="mt-0.5 leading-snug text-[var(--text-muted)]">
-                    No owner assigned yet. Messages will be routed to general support.
-                  </p>
+                ) : (
+                  <div className="space-y-1">
+                    {activeOwners.map((owner) => (
+                      <button
+                        key={`owner-${owner.id}-${owner.email}`}
+                        type="button"
+                        onClick={() => {
+                          setSelectedRecipient(owner);
+                          setSendError("");
+                        }}
+                        className="flex w-full items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-strong)] px-2 py-1.5 text-left transition hover:border-amber-500/50 hover:bg-amber-500/10"
+                      >
+                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-amber-500/20 text-[9.5px] font-extrabold text-amber-600 dark:text-amber-300">
+                          {owner.avatarInitials}
+                        </span>
+                        <span className="min-w-0 flex-1 truncate text-[11px] font-bold text-[var(--text-primary)]">
+                          {owner.name}
+                        </span>
+                        <span className="shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[8.5px] font-bold text-amber-600 dark:text-amber-300">
+                          Owner
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Section B: Message to Super Admins */}
+              <div>
+                <p className="mb-1 flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-sky-600 dark:text-sky-400">
+                  <Shield className="h-3 w-3" />
+                  <span>Message to Super Admins</span>
+                </p>
+                <div className="space-y-1">
+                  {activeSuperAdmins.map((admin) => (
+                    <button
+                      key={`admin-${admin.id}-${admin.email}`}
+                      type="button"
+                      onClick={() => {
+                        setSelectedRecipient(admin);
+                        setSendError("");
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-strong)] px-2 py-1.5 text-left transition hover:border-sky-500/50 hover:bg-sky-500/10"
+                    >
+                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-sky-500/20 text-[9.5px] font-extrabold text-sky-600 dark:text-sky-300">
+                        {admin.avatarInitials}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate text-[11px] font-bold text-[var(--text-primary)]">
+                        {admin.name}
+                      </span>
+                      <span className="shrink-0 rounded-full bg-sky-500/15 px-1.5 py-0.5 text-[8.5px] font-bold text-sky-600 dark:text-sky-300">
+                        Super Admin
+                      </span>
+                    </button>
+                  ))}
                 </div>
-              ) : threads.length === 1 && selectedThread && selectedOwner ? (
-                <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 py-1.5 text-[10px]">
+              </div>
+            </div>
+          ) : (
+            /* Composer addressed specifically to selected Owner or Super Admin */
+            <form
+              onSubmit={(e) => void handleSend(e)}
+              className="shrink-0 space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2.5"
+            >
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 py-1.5">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span
+                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[9.5px] font-extrabold ${
+                      selectedRecipient.role === "super_admin"
+                        ? "bg-sky-500/20 text-sky-600 dark:text-sky-300"
+                        : "bg-amber-500/20 text-amber-600 dark:text-amber-300"
+                    }`}
+                  >
+                    {selectedRecipient.avatarInitials}
+                  </span>
                   <div className="min-w-0">
-                    <p
-                      data-no-translate="true"
-                      className="truncate font-bold text-[var(--text-primary)]"
-                    >
-                      {selectedOwner.name}
+                    <p className="truncate text-[11px] font-bold text-[var(--text-primary)]">
+                      {selectedRecipient.name}
                     </p>
-                    <p
-                      data-no-translate="true"
-                      className="truncate font-mono text-[9.5px] text-emerald-500"
-                    >
-                      {selectedOwner.email || selectedThread.id}
+                    <p className="text-[9.5px] font-semibold text-[var(--text-muted)]">
+                      {selectedRecipient.role === "super_admin" ? "Super Admin" : "Owner"}
                     </p>
                   </div>
-                  <span
-                    data-no-translate="true"
-                    className="shrink-0 rounded bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[9px] font-semibold text-sky-500"
-                  >
-                    {selectedThread.id.replace("MSN-2026-", "#")}
-                  </span>
                 </div>
-              ) : (
-                <select
-                  value={recipientId}
-                  onChange={(e) => setRecipientId(e.target.value)}
-                  className="h-8 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 text-[10.5px] font-semibold text-[var(--text-primary)] focus:border-orange-500 focus:outline-none"
+                <button
+                  type="button"
+                  onClick={() => setSelectedRecipient(null)}
+                  className="shrink-0 rounded-md border border-[var(--border-subtle)] px-1.5 py-0.5 text-[9.5px] font-bold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 >
-                  {threads.map((th) => {
-                    const o = resolveOwner(th);
-                    return (
-                      <option key={th.id} value={th.id}>
-                        {th.id.replace("MSN-2026-", "#")} · {o.name}
-                        {o.email ? ` (${o.email})` : ""}
-                      </option>
-                    );
-                  })}
-                  <option value={SUPPORT_TARGET}>
-                    General Support ({CUSTOMER_HELP_SUPPORT.email})
-                  </option>
-                </select>
+                  Change
+                </button>
+              </div>
+
+              <input
+                type="text"
+                value={subject}
+                onChange={(e) => setSubject(e.target.value)}
+                placeholder="Subject / Topic (optional)"
+                className="h-7.5 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 text-[11px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-orange-500 focus:outline-none"
+              />
+
+              <textarea
+                rows={2}
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                placeholder={`Write your message to ${selectedRecipient.name}...`}
+                className="w-full resize-none rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 py-1.5 text-[11px] leading-snug text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-orange-500 focus:outline-none"
+              />
+
+              {sendError && (
+                <p className="text-[10px] font-semibold text-rose-500">{sendError}</p>
               )}
-            </div>
 
-            <input
-              type="text"
-              value={subject}
-              onChange={(e) => setSubject(e.target.value)}
-              placeholder="Subject / Task Tag (optional)"
-              className="h-7.5 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 text-[11px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-orange-500 focus:outline-none"
-            />
-
-            <textarea
-              rows={2}
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              placeholder="Write your message..."
-              className="w-full resize-none rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 py-1.5 text-[11px] leading-snug text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-orange-500 focus:outline-none"
-            />
-
-            <button
-              type="submit"
-              disabled={!draft.trim()}
-              className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-orange-500 px-3 text-[11px] font-bold text-white shadow-sm transition hover:bg-orange-600 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <Send className="h-3.5 w-3.5" />
-              <span>Send Message</span>
-            </button>
-          </form>
+              <button
+                type="submit"
+                disabled={sending || !draft.trim()}
+                className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-orange-500 px-3 text-[11px] font-bold text-white shadow-sm transition hover:bg-orange-600 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Send className="h-3.5 w-3.5" />
+                <span>{sending ? "Sending..." : "Send Message"}</span>
+              </button>
+            </form>
+          )}
 
           {/* Sent Messages Log */}
           <div className="flex min-h-0 flex-1 flex-col gap-1.5">
@@ -1184,7 +1432,7 @@ function InboxOutboxFlyoutContent({
 
             {sentItems.length === 0 ? (
               <div className="rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-4 text-center text-[11px] text-[var(--text-muted)]">
-                No sent messages yet.
+                No sent messages yet. Select an Owner or Super Admin above to send one.
               </div>
             ) : (
               <div className="space-y-1.5 pb-1">
@@ -1195,22 +1443,33 @@ function InboxOutboxFlyoutContent({
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <p
-                          data-no-translate="true"
-                          className="truncate text-[10.5px] font-bold text-[var(--text-primary)]"
-                        >
-                          {item.recipientName}
-                        </p>
+                        <div className="flex flex-wrap items-center gap-1">
+                          <p
+                            data-no-translate="true"
+                            className="truncate text-[10.5px] font-bold text-[var(--text-primary)]"
+                          >
+                            {item.recipientName}
+                          </p>
+                          <span
+                            className={`rounded-full px-1.5 py-0.5 text-[8.5px] font-bold ${
+                              item.recipientRoleLabel === "Super Admin"
+                                ? "bg-sky-500/15 text-sky-600 dark:text-sky-300"
+                                : "bg-amber-500/15 text-amber-600 dark:text-amber-300"
+                            }`}
+                          >
+                            {item.recipientRoleLabel}
+                          </span>
+                        </div>
                         <p
                           data-no-translate="true"
                           className="truncate font-mono text-[9.5px] text-orange-500"
                         >
-                          {item.recipientEmail || "Assigned Owner"}
+                          {item.recipientEmail || item.recipientRoleLabel}
                         </p>
                       </div>
                       <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-bold text-emerald-500">
                         <Check className="h-2.5 w-2.5" />
-                        Sent
+                        {item.status}
                       </span>
                     </div>
 
