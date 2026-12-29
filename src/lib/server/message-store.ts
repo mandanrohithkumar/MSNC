@@ -311,3 +311,14 @@ export async function syncStaffDirectoryAsync(
   await writeKvStore(store);
   return store.staffDirectory;
 }
+
+export async function deleteDirectMessageAsync(id: string): Promise<boolean> {
+  const store = await loadMessageStoreAsync();
+  const before = store.messages.length;
+  store.messages = store.messages.filter((m) => m.id !== id);
+  if (store.messages.length === before) return false;
+  store.updatedAt = new Date().toISOString();
+  flushDisk(store);
+  await writeKvStore(store);
+  return true;
+}

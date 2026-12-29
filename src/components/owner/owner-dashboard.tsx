@@ -16,6 +16,7 @@ import {
   FileCheck2,
   FileText,
   FolderOpen,
+  Inbox,
   Info,
   Layers,
   Lock,
@@ -58,8 +59,9 @@ import {
   downloadApplicationDoc,
   printApplicationDoc,
 } from "../modals/app-document-modal";
+import { StaffMessagesPanel } from "../shared/staff-messages-panel";
 
-type WorkbenchTab = "available" | "active" | "completed";
+type WorkbenchTab = "available" | "active" | "completed" | "messages";
 type CategoryFilter = "all" | "online" | "meeseva";
 
 interface OwnerDashboardProps {
@@ -183,6 +185,32 @@ export function OwnerDashboard({
     doc: UploadedFileRef;
     app: ApplicationRecord;
   } | null>(null);
+  const [unreadDirectMsgs, setUnreadDirectMsgs] = useState(0);
+
+  // Live poll unread direct customer messages addressed to this Owner
+  useEffect(() => {
+    if (!owner) return;
+    const fetchUnread = async () => {
+      try {
+        const params = new URLSearchParams({
+          viewerRole: "owner",
+          viewerId: owner.id,
+          viewerEmail: owner.email,
+        });
+        const res = await fetch(`/api/messages?${params.toString()}`, { cache: "no-store" });
+        if (!res.ok) return;
+        const data = (await res.json()) as { ok?: boolean; unreadCount?: number };
+        if (data.ok && typeof data.unreadCount === "number") {
+          setUnreadDirectMsgs(data.unreadCount);
+        }
+      } catch {
+        // non-fatal
+      }
+    };
+    void fetchUnread();
+    const id = window.setInterval(() => void fetchUnread(), 8000);
+    return () => window.clearInterval(id);
+  }, [owner?.id, owner?.email]);
 
   // Sync top navbar "MeeSeva" / "Online Works" pills into local category filter
   useEffect(() => {
@@ -595,6 +623,32 @@ export function OwnerDashboard({
                 {completedTotalCount}
               </span>
             </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "messages"}
+              onClick={() => setActiveTab("messages")}
+              className={`relative inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-4 py-2.5 text-xs font-bold transition sm:text-[13px] ${
+                activeTab === "messages"
+                  ? "bg-sky-600 text-white shadow-sm"
+                  : "text-[var(--text-secondary)] hover:bg-[var(--category-card-bg)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              <Inbox className="h-3.5 w-3.5" />
+              <span>Messages</span>
+              {unreadDirectMsgs > 0 && (
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-extrabold ${
+                    activeTab === "messages"
+                      ? "bg-white/25 text-white"
+                      : "bg-rose-500 text-white"
+                  }`}
+                >
+                  {unreadDirectMsgs}
+                </span>
+              )}
+            </button>
           </div>
         </div>
       </section>
@@ -822,6 +876,14 @@ export function OwnerDashboard({
             </div>
           )}
         </section>
+      )}
+
+      {/* TAB 4: LIVE DIRECT CUSTOMER MESSAGES */}
+      {activeTab === "messages" && (
+        <StaffMessagesPanel
+          viewerRole="owner"
+          onUnreadChange={setUnreadDirectMsgs}
+        />
       )}
 
       {/* Document Inspect Modal */}

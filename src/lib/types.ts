@@ -48,6 +48,7 @@ export type AdminTab =
   | "applications"
   | "payments"
   | "grievances"
+  | "messages"
   | "logs"
   | "accounts"
   | "portals"

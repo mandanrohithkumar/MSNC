@@ -78,6 +78,7 @@ export function Navbar({
   const [searchExpanded, setSearchExpanded] = useState(false);
   const [barHovered, setBarHovered] = useState(false);
   const [hoveredItemKey, setHoveredItemKey] = useState<string | null>(null);
+  const [serverUnreadMsgs, setServerUnreadMsgs] = useState(0);
   const [glider, setGlider] = useState<{
     x: number;
     y: number;
@@ -179,6 +180,35 @@ export function Navbar({
     }, 900);
     return () => window.clearTimeout(timer);
   }, [user, ownerWorkspaceView, searchQuery, addSearchHistory]);
+
+  // Live poll unread direct customer messages for Owner & Super Admin navbar badge
+  useEffect(() => {
+    if (!user || (user.role !== "admin" && user.role !== "owner")) {
+      setServerUnreadMsgs(0);
+      return;
+    }
+    const fetchUnread = async () => {
+      try {
+        const viewerRole = user.role === "admin" ? "super_admin" : "owner";
+        const params = new URLSearchParams({
+          viewerRole,
+          viewerId: user.id,
+          viewerEmail: user.email,
+        });
+        const res = await fetch(`/api/messages?${params.toString()}`, { cache: "no-store" });
+        if (!res.ok) return;
+        const data = (await res.json()) as { ok?: boolean; unreadCount?: number };
+        if (data.ok && typeof data.unreadCount === "number") {
+          setServerUnreadMsgs(data.unreadCount);
+        }
+      } catch {
+        // non-fatal
+      }
+    };
+    void fetchUnread();
+    const id = window.setInterval(() => void fetchUnread(), 10000);
+    return () => window.clearInterval(id);
+  }, [user?.id, user?.role, user?.email]);
 
   if (!user) return null;
 
@@ -645,7 +675,11 @@ export function Navbar({
                   <MenuItem
                     icon={<Bell className="h-4 w-4 text-emerald-400" />}
                     label={t.inbox}
-                    badge={unreadInboxCount > 0 ? unreadInboxCount : undefined}
+                    badge={
+                      unreadInboxCount + serverUnreadMsgs > 0
+                        ? unreadInboxCount + serverUnreadMsgs
+                        : undefined
+                    }
                     onClick={() => {
                       setMenuOpen(false);
                       onOpenInbox();

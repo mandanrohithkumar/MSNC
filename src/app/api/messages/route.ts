@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import {
   addDirectMessageAsync,
+  deleteDirectMessageAsync,
   loadMessageStoreAsync,
   markDirectMessagesReadAsync,
   syncStaffDirectoryAsync,
@@ -192,4 +193,14 @@ export async function PATCH(request: Request) {
   });
 
   return NextResponse.json({ ok: true, updatedCount });
+}
+
+export async function DELETE(request: Request) {
+  const url = new URL(request.url);
+  const id = (url.searchParams.get("id") ?? "").trim();
+  if (!id) {
+    return NextResponse.json({ ok: false, error: "Missing message id." }, { status: 400 });
+  }
+  const deleted = await deleteDirectMessageAsync(id);
+  return NextResponse.json({ ok: true, deleted });
 }

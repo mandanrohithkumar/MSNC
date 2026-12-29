@@ -11,6 +11,7 @@ import {
   FileSpreadsheet,
   Globe,
   HeadphonesIcon,
+  Inbox,
   IndianRupee,
   Languages,
   Layers,
@@ -50,6 +51,7 @@ import { ModalShell } from "../modals/modal-shell";
 import { PaymentBadge, StatusBadge } from "../status-badge";
 import { AccountsMgmtTab } from "./accounts-mgmt-tab";
 import { ServiceConfigView } from "./service-config-view";
+import { StaffMessagesPanel } from "../shared/staff-messages-panel";
 
 interface AdminDashboardProps {
   onViewReceipt: (txn: TransactionRecord) => void;
@@ -97,6 +99,26 @@ export function AdminDashboard({
 
   const [replyTarget, setReplyTarget] = useState<GrievanceRecord | null>(null);
   const [replyText, setReplyText] = useState("");
+  const [unreadMessagesCount, setUnreadMessagesCount] = useState(0);
+
+  // Live poll unread direct customer messages for Super Admin sidebar badge
+  useEffect(() => {
+    const fetchUnread = async () => {
+      try {
+        const res = await fetch("/api/messages?viewerRole=super_admin", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = (await res.json()) as { ok?: boolean; unreadCount?: number };
+        if (data.ok && typeof data.unreadCount === "number") {
+          setUnreadMessagesCount(data.unreadCount);
+        }
+      } catch {
+        // non-fatal
+      }
+    };
+    void fetchUnread();
+    const id = window.setInterval(() => void fetchUnread(), 8000);
+    return () => window.clearInterval(id);
+  }, []);
 
   // Reset sub-views whenever navbar Admin Console is explicitly triggered
   useEffect(() => {
@@ -220,6 +242,12 @@ export function AdminDashboard({
       label: "Accounts Mgmt",
       icon: <Users className="h-4 w-4" />,
       badge: state.registeredAccounts.length + state.staffAccounts.length,
+    },
+    {
+      id: "messages",
+      label: "Messages",
+      icon: <Inbox className="h-4 w-4" />,
+      badge: unreadMessagesCount > 0 ? unreadMessagesCount : undefined,
     },
     {
       id: "settings",
@@ -753,6 +781,14 @@ export function AdminDashboard({
                 ))}
               </div>
             </section>
+          )}
+
+          {/* TAB: Customer Messages (Live Direct Inbox for Super Admin) */}
+          {tab === "messages" && (
+            <StaffMessagesPanel
+              viewerRole="super_admin"
+              onUnreadChange={setUnreadMessagesCount}
+            />
           )}
 
           {/* TAB: User Settings */}
