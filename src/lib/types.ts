@@ -270,16 +270,18 @@ export interface ApplicationRecord {
 }
 
 export interface TransactionRecord {
-  id: string; // TXN-XXXXXXXX
+  id: string; // TXN-XXXXXXXX or Cashfree payment ID
+  orderId?: string; // Cashfree order_id for deduplication across webhook + callback
   applicationId: string;
   serviceTitle: string;
   customerId: string;
   customerName: string;
   customerPhone: string;
+  customerEmail?: string;
   amount: number;
   method: PaymentMethod;
   detail: string;
-  status: "Success" | "Failed";
+  status: "Success" | "Pending" | "Failed";
   createdAt: string;
 }
 

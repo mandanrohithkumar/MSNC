@@ -73,8 +73,13 @@ export function PortalShell() {
     if (result.status === "paid") {
       const txn = recordPayment({
         applicationId: app.id,
+        applicationSnapshot: app,
         method: result.method,
         detail: result.detail,
+        status: "Success",
+        orderId: result.orderId,
+        transactionId: result.transactionId,
+        paidAt: result.paidAt,
       });
       pushToast(
         "Payment Successful",
@@ -85,13 +90,37 @@ export function PortalShell() {
       return;
     }
     if (result.status === "pending") {
+      recordPayment({
+        applicationId: app.id,
+        applicationSnapshot: app,
+        method: "UPI",
+        detail: result.message,
+        status: "Pending",
+        orderId: result.orderId,
+      });
       pushToast("Payment Pending", result.message, "info");
       return;
     }
     if (result.status === "cancelled") {
+      recordPayment({
+        applicationId: app.id,
+        applicationSnapshot: app,
+        method: "UPI",
+        detail: result.message,
+        status: "Failed",
+        orderId: result.orderId,
+      });
       pushToast("Payment Cancelled", result.message, "warning");
       return;
     }
+    recordPayment({
+      applicationId: app.id,
+      applicationSnapshot: app,
+      method: "UPI",
+      detail: result.message,
+      status: "Failed",
+      orderId: result.orderId,
+    });
     pushToast("Payment Failed", result.message, "error");
   };
 

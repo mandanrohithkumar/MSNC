@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { verifyCashfreeWebhookSignature } from "@/lib/server/cashfree";
-import { updatePaymentOrderStatus } from "@/lib/server/otp-store";
+import { getPaymentOrder, updatePaymentOrderStatus } from "@/lib/server/otp-store";
+import { upsertTransactionAsync } from "@/lib/server/transaction-store";
+import type { PaymentMethod } from "@/lib/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -43,26 +45,82 @@ export async function POST(request: Request) {
   const payment = payload.data?.payment;
   const eventType = (payload.type ?? "").toUpperCase();
   const paymentStatus = (payment?.payment_status ?? "").toUpperCase();
+  const rawGroup = (payment?.payment_group ?? "").toLowerCase();
+  const normalizedMethod: PaymentMethod = rawGroup.includes("net")
+    ? "Net Banking"
+    : rawGroup.includes("card")
+      ? "Debit/Credit Card"
+      : "UPI";
+  const txnId = payment?.bank_reference || String(payment?.cf_payment_id ?? `CF-${orderId}`);
+  const paidAt = payment?.payment_time || new Date().toISOString();
+  const existingOrder = getPaymentOrder(orderId);
 
   if (eventType === "PAYMENT_SUCCESS_WEBHOOK" || paymentStatus === "SUCCESS") {
-    updatePaymentOrderStatus({
+    const updated = updatePaymentOrderStatus({
       orderId,
       status: "Paid",
       paymentMethod: "Cashfree",
-      transactionId: payment?.bank_reference || String(payment?.cf_payment_id ?? `CF-${orderId}`),
-      paidAt: payment?.payment_time || new Date().toISOString(),
+      transactionId: txnId,
+      paidAt,
+    });
+    const orderRef = updated ?? existingOrder;
+    await upsertTransactionAsync({
+      id: txnId,
+      orderId,
+      applicationId: orderRef?.applicationId ?? orderId,
+      serviceTitle: orderRef?.serviceTitle ?? "Portal Service",
+      customerId: orderRef?.phone ? `CUST-${orderRef.phone}` : "",
+      customerName: "Customer",
+      customerPhone: orderRef?.phone ?? "",
+      amount: orderRef?.amountInr ?? 0,
+      method: normalizedMethod,
+      detail: `Cashfree Order ${orderId}`,
+      status: "Success",
+      createdAt: paidAt,
     });
   } else if (eventType === "PAYMENT_FAILED_WEBHOOK" || paymentStatus === "FAILED") {
-    updatePaymentOrderStatus({
+    const reason = payment?.payment_message || "Payment failed at bank.";
+    const updated = updatePaymentOrderStatus({
       orderId,
       status: "Failed",
-      failureReason: payment?.payment_message || "Payment failed at bank.",
+      failureReason: reason,
+    });
+    const orderRef = updated ?? existingOrder;
+    await upsertTransactionAsync({
+      id: txnId,
+      orderId,
+      applicationId: orderRef?.applicationId ?? orderId,
+      serviceTitle: orderRef?.serviceTitle ?? "Portal Service",
+      customerId: orderRef?.phone ? `CUST-${orderRef.phone}` : "",
+      customerName: "Customer",
+      customerPhone: orderRef?.phone ?? "",
+      amount: orderRef?.amountInr ?? 0,
+      method: normalizedMethod,
+      detail: reason,
+      status: "Failed",
+      createdAt: paidAt,
     });
   } else if (eventType === "PAYMENT_USER_DROPPED_WEBHOOK" || paymentStatus === "USER_DROPPED") {
-    updatePaymentOrderStatus({
+    const reason = "Payment was cancelled before completion.";
+    const updated = updatePaymentOrderStatus({
       orderId,
       status: "Cancelled",
-      failureReason: "Payment was cancelled before completion.",
+      failureReason: reason,
+    });
+    const orderRef = updated ?? existingOrder;
+    await upsertTransactionAsync({
+      id: txnId,
+      orderId,
+      applicationId: orderRef?.applicationId ?? orderId,
+      serviceTitle: orderRef?.serviceTitle ?? "Portal Service",
+      customerId: orderRef?.phone ? `CUST-${orderRef.phone}` : "",
+      customerName: "Customer",
+      customerPhone: orderRef?.phone ?? "",
+      amount: orderRef?.amountInr ?? 0,
+      method: normalizedMethod,
+      detail: reason,
+      status: "Failed",
+      createdAt: paidAt,
     });
   }
 

@@ -84,6 +84,11 @@ interface RecordPaymentInput {
   applicationId: string;
   method: PaymentMethod;
   detail: string;
+  status?: "Success" | "Pending" | "Failed";
+  orderId?: string;
+  transactionId?: string;
+  paidAt?: string;
+  applicationSnapshot?: ApplicationRecord;
 }
 
 interface UpdateServiceInput {
@@ -2826,61 +2831,93 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         promptGuestSignIn("complete payments");
         return null;
       }
-      const app = state.applications.find((item) => item.id === input.applicationId);
+      const app =
+        state.applications.find((item) => item.id === input.applicationId) ??
+        input.applicationSnapshot;
       if (!app) {
         pushToast("Payment Error", "Application record not found.", "error");
         return null;
       }
-      if (app.paymentStatus === "Paid" && app.transactionId) {
+      const targetStatus: TransactionRecord["status"] = input.status ?? "Success";
+      if (targetStatus === "Success" && app.paymentStatus === "Paid" && app.transactionId) {
+        const existingPaid = state.transactions.find(
+          (t) =>
+            t.id === app.transactionId ||
+            (input.orderId && t.orderId === input.orderId)
+        );
+        if (existingPaid) return existingPaid;
         pushToast("Already Paid", `Receipt ${app.transactionId} already exists.`, "warning");
         return null;
       }
-      const now = new Date().toISOString();
+
+      const now = input.paidAt || new Date().toISOString();
+      const txnId = input.transactionId?.trim() || generateTransactionId();
+      const orderId = input.orderId?.trim() || undefined;
       const txn: TransactionRecord = {
-        id: generateTransactionId(),
+        id: txnId,
+        orderId,
         applicationId: app.id,
         serviceTitle: app.serviceTitle,
-        customerId: app.customerId,
-        customerName: app.customerName,
-        customerPhone: app.customerPhone,
-        amount: app.fee,
+        customerId: app.customerId || state.currentUser?.id || "",
+        customerName: app.customerName || state.currentUser?.name || "Citizen",
+        customerPhone: app.customerPhone || state.currentUser?.phone || "",
+        customerEmail: app.customerEmail || state.currentUser?.email || undefined,
+        amount: Number(Number(app.fee).toFixed(2)),
         method: input.method,
         detail: input.detail,
-        status: "Success",
+        status: targetStatus,
         createdAt: now,
       };
 
-      const msg: InboxMessage = {
-        id: `MSG-${Date.now()}-PAY`,
-        recipientRole: "customer",
-        recipientId: app.customerId,
-        type: "payment",
-        title: `Payment Confirmed: ${txn.id}`,
-        body: `Received ₹${txn.amount} via ${txn.method} for ${app.serviceTitle} (${app.id}). You can print your receipt anytime from History & Payments.`,
-        applicationId: app.id,
-        senderName: "MSN Payment Gateway",
-        isRead: false,
-        createdAt: now,
-      };
+      const msg: InboxMessage | null =
+        targetStatus === "Success"
+          ? {
+              id: `MSG-${Date.now()}-PAY`,
+              recipientRole: "customer",
+              recipientId: app.customerId,
+              type: "payment",
+              title: `Payment Confirmed: ${txn.id}`,
+              body: `Received ₹${txn.amount} via ${txn.method} for ${app.serviceTitle} (${app.id}). You can print your receipt anytime from History & Payments.`,
+              applicationId: app.id,
+              senderName: "MSN Payment Gateway",
+              isRead: false,
+              createdAt: now,
+            }
+          : null;
 
       setState((prev) => {
+        const dedupeKey = (orderId || txnId).toUpperCase();
+        const existingIdx = prev.transactions.findIndex(
+          (t) => ((t.orderId || t.id).toUpperCase() === dedupeKey)
+        );
+        const nextTransactions =
+          existingIdx >= 0
+            ? prev.transactions.map((t, idx) =>
+                idx === existingIdx ? { ...t, ...txn } : t
+              )
+            : [txn, ...prev.transactions];
+
         const nextState: PortalState = {
           ...prev,
           applications: prev.applications.map((item) =>
-            item.id === app.id
+            item.id === app.id && targetStatus === "Success"
               ? { ...item, paymentStatus: "Paid", transactionId: txn.id, updatedAt: now }
               : item
           ),
-          transactions: [txn, ...prev.transactions],
-          inbox: [msg, ...prev.inbox],
+          transactions: nextTransactions,
+          inbox: msg ? [msg, ...prev.inbox] : prev.inbox,
           auditLogs: appendLog(
             prev.auditLogs,
             makeLog(
               prev.currentUser,
-              "Payment Verified",
+              targetStatus === "Success"
+                ? "Payment Verified"
+                : targetStatus === "Pending"
+                  ? "Payment Pending"
+                  : "Payment Failed",
               txn.id,
-              `₹${txn.amount} via ${txn.method} for ${app.id}`,
-              "success"
+              `₹${txn.amount} via ${txn.method} for ${app.id} (${targetStatus})`,
+              targetStatus === "Success" ? "success" : targetStatus === "Pending" ? "info" : "warning"
             )
           ),
         };
@@ -2888,10 +2925,27 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         return nextState;
       });
 
-      pushToast("Payment Successful", `Transaction ID: ${txn.id}`, "success");
+      // Persist transaction server-side (deduplicated by orderId/id across webhook & callback)
+      void fetch("/api/payments/history", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(txn),
+      }).catch(() => {
+        // non-fatal; local record already saved
+      });
+
+      if (targetStatus === "Success") {
+        pushToast("Payment Successful", `Transaction ID: ${txn.id}`, "success");
+      }
       return txn;
     },
-    [promptGuestSignIn, pushToast, state.applications, state.currentUser?.isGuest]
+    [
+      promptGuestSignIn,
+      pushToast,
+      state.applications,
+      state.transactions,
+      state.currentUser,
+    ]
   );
 
   const claimTask = useCallback(
