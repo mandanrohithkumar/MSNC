@@ -3,6 +3,11 @@
 import { useEffect, useState } from "react";
 import { LogIn, ShieldAlert, UserCheck } from "lucide-react";
 import { CENTER_SUPPORT, getOperatorDisplayLabel } from "@/lib/constants";
+import {
+  startDirectCashfreePayment,
+  verifyCashfreeOrderStatus,
+  type DirectCashfreeResult,
+} from "@/lib/cashfree-client";
 import { usePortal } from "@/lib/portal-store";
 import type {
   ApplicationRecord,
@@ -17,7 +22,6 @@ import { CustomerDashboard } from "./customer/customer-dashboard";
 import { CustomerExitGuard } from "./customer/customer-exit-guard";
 import { CustomerLanguageTranslator } from "./customer/customer-language-translator";
 import { CustomerLiveAlert } from "./customer/customer-live-alert";
-import { PaymentModal } from "./customer/payment-modal";
 import { ServiceApplicationView } from "./customer/service-application-view";
 import { GrievanceModal } from "./modals/grievance-modal";
 import { InboxModal } from "./modals/inbox-modal";
@@ -37,6 +41,8 @@ export function PortalShell() {
     guestPromptAction,
     promptGuestSignIn,
     dismissGuestPrompt,
+    recordPayment,
+    pushToast,
     signOut,
   } = usePortal();
   const [customerTab, setCustomerTab] = useState<CustomerTab>("meeseva");
@@ -53,8 +59,6 @@ export function PortalShell() {
   const [securityOpen, setSecurityOpen] = useState(false);
 
   const [applyService, setApplyService] = useState<ServiceItem | null>(null);
-  const [payApp, setPayApp] = useState<ApplicationRecord | null>(null);
-  const [returnOrderId, setReturnOrderId] = useState<string | null>(null);
   const [receiptTxn, setReceiptTxn] = useState<TransactionRecord | null>(null);
 
   const user = state.currentUser;
@@ -65,21 +69,58 @@ export function PortalShell() {
     setApplyService(null);
   }, [user?.id, user?.role]);
 
-  // Auto-resume payment verification after returning from Cashfree redirect URL
+  const applyCashfreeOutcome = (app: ApplicationRecord, result: DirectCashfreeResult) => {
+    if (result.status === "paid") {
+      const txn = recordPayment({
+        applicationId: app.id,
+        method: result.method,
+        detail: result.detail,
+      });
+      pushToast(
+        "Payment Successful",
+        `Verified payment of ₹${result.amountInr} for ${app.serviceTitle}.`,
+        "success"
+      );
+      if (txn) setReceiptTxn(txn);
+      return;
+    }
+    if (result.status === "pending") {
+      pushToast("Payment Pending", result.message, "info");
+      return;
+    }
+    if (result.status === "cancelled") {
+      pushToast("Payment Cancelled", result.message, "warning");
+      return;
+    }
+    pushToast("Payment Failed", result.message, "error");
+  };
+
+  const handleDirectCashfreePay = async (app: ApplicationRecord) => {
+    if (isGuest) {
+      promptGuestSignIn("complete payments");
+      return;
+    }
+    const result = await startDirectCashfreePayment(app);
+    applyCashfreeOutcome(app, result);
+  };
+
+  // Auto-verify payment when returning from a Cashfree redirect URL (no intermediate modal)
   useEffect(() => {
     if (!hydrated || !user) return;
     const url = new URL(window.location.href);
     const paymentOrderId = url.searchParams.get("paymentOrderId")?.trim();
     const applicationId = url.searchParams.get("applicationId")?.trim();
     if (!paymentOrderId || !applicationId) return;
-    const matchedApp = state.applications.find((a) => a.id === applicationId) ?? null;
-    if (matchedApp) {
-      setReturnOrderId(paymentOrderId);
-      setPayApp(matchedApp);
-    }
     url.searchParams.delete("paymentOrderId");
     url.searchParams.delete("applicationId");
     window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
+
+    const matchedApp = state.applications.find((a) => a.id === applicationId) ?? null;
+    if (!matchedApp) return;
+
+    void verifyCashfreeOrderStatus(paymentOrderId, matchedApp.fee, 3).then((result) => {
+      applyCashfreeOutcome(matchedApp, result);
+    });
   }, [hydrated, user, state.applications]);
 
   if (!hydrated) {
@@ -214,11 +255,7 @@ export function PortalShell() {
                     searchQuery={searchQuery}
                     onApplyService={(svc) => setApplyService(svc)}
                     onPayApplication={(app) => {
-                      if (isGuest) {
-                        promptGuestSignIn("complete payments");
-                        return;
-                      }
-                      setPayApp(app);
+                      void handleDirectCashfreePay(app);
                     }}
                     onViewReceipt={(txn) => setReceiptTxn(txn)}
                   />
@@ -228,13 +265,8 @@ export function PortalShell() {
                   <ServiceApplicationView
                     service={applyService}
                     onBack={() => setApplyService(null)}
-                    onPayNow={(submittedApp) => {
-                      if (isGuest) {
-                        promptGuestSignIn("complete payments");
-                        return;
-                      }
-                      setApplyService(null);
-                      setPayApp(submittedApp);
+                    onPayNow={async (submittedApp) => {
+                      await handleDirectCashfreePay(submittedApp);
                     }}
                     onViewHistory={() => {
                       setApplyService(null);
@@ -287,17 +319,7 @@ export function PortalShell() {
             </div>
           </footer>
 
-          <PaymentModal
-            application={payApp}
-            initialOrderId={returnOrderId}
-            onClose={() => {
-              setPayApp(null);
-              setReturnOrderId(null);
-            }}
-            onSuccessReceipt={(txn) => setReceiptTxn(txn)}
-          />
-
-          {/* Shared Modals */}
+          {/* Shared Modals (direct Cashfree Checkout — no intermediate MSN Payment Gateway modal) */}
           <InboxModal open={inboxOpen} onClose={() => setInboxOpen(false)} />
           <ProfileModal open={profileOpen} onClose={() => setProfileOpen(false)} />
           <SupportModal open={supportOpen} onClose={() => setSupportOpen(false)} />

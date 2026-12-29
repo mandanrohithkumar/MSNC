@@ -17,6 +17,7 @@ import {
   Home,
   Info,
   ListChecks,
+  Loader2,
   MapPin,
   Pin,
   ShieldCheck,
@@ -114,7 +115,7 @@ import { SchemaCertPdfModal } from "./schema-cert-pdf-modal";
 interface ServiceApplicationViewProps {
   service: ServiceItem;
   onBack: () => void;
-  onPayNow: (app: ApplicationRecord) => void;
+  onPayNow: (app: ApplicationRecord) => Promise<void> | void;
   onViewHistory: () => void;
 }
 
@@ -557,6 +558,7 @@ export function ServiceApplicationView({
   const [notes, setNotes] = useState("");
   const [error, setError] = useState("");
   const [submitted, setSubmitted] = useState<ApplicationRecord | null>(null);
+  const [openingCashfree, setOpeningCashfree] = useState(false);
 
   // Lock outer viewport scrolling & track visualViewport height on phones/tablets (<= 1024px)
   useEffect(() => {
@@ -1627,8 +1629,11 @@ export function ServiceApplicationView({
       notes,
     });
     if (!record) return;
-    setSubmitted(record);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    setOpeningCashfree(true);
+    void Promise.resolve(onPayNow(record)).finally(() => {
+      setOpeningCashfree(false);
+      setSubmitted(record);
+    });
   };
 
   const handleSaveRationDraft = (updated: RationCardFormDraft) => {
@@ -1714,6 +1719,10 @@ export function ServiceApplicationView({
     setRationPreviewOpen(false);
     if (!record) return;
     setSubmitted(record);
+    setOpeningCashfree(true);
+    void Promise.resolve(onPayNow(record)).finally(() => {
+      setOpeningCashfree(false);
+    });
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -1806,6 +1815,10 @@ export function ServiceApplicationView({
     setCorrectionPreviewOpen(false);
     if (!record) return;
     setSubmitted(record);
+    setOpeningCashfree(true);
+    void Promise.resolve(onPayNow(record)).finally(() => {
+      setOpeningCashfree(false);
+    });
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -1883,6 +1896,10 @@ export function ServiceApplicationView({
     setDeathPreviewOpen(false);
     if (!record) return;
     setSubmitted(record);
+    setOpeningCashfree(true);
+    void Promise.resolve(onPayNow(record)).finally(() => {
+      setOpeningCashfree(false);
+    });
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -1963,6 +1980,10 @@ export function ServiceApplicationView({
     setBirthPreviewOpen(false);
     if (!record) return;
     setSubmitted(record);
+    setOpeningCashfree(true);
+    void Promise.resolve(onPayNow(record)).finally(() => {
+      setOpeningCashfree(false);
+    });
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -2047,6 +2068,10 @@ export function ServiceApplicationView({
     setMissingPreviewOpen(false);
     if (!record) return;
     setSubmitted(record);
+    setOpeningCashfree(true);
+    void Promise.resolve(onPayNow(record)).finally(() => {
+      setOpeningCashfree(false);
+    });
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -2151,6 +2176,10 @@ export function ServiceApplicationView({
     setIncomePreviewOpen(false);
     if (!record) return;
     setSubmitted(record);
+    setOpeningCashfree(true);
+    void Promise.resolve(onPayNow(record)).finally(() => {
+      setOpeningCashfree(false);
+    });
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -2252,6 +2281,10 @@ export function ServiceApplicationView({
     setCastePreviewOpen(false);
     if (!record) return;
     setSubmitted(record);
+    setOpeningCashfree(true);
+    void Promise.resolve(onPayNow(record)).finally(() => {
+      setOpeningCashfree(false);
+    });
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -2361,6 +2394,10 @@ export function ServiceApplicationView({
     setSchemaPreviewOpen(false);
     if (!record) return;
     setSubmitted(record);
+    setOpeningCashfree(true);
+    void Promise.resolve(onPayNow(record)).finally(() => {
+      setOpeningCashfree(false);
+    });
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -2449,6 +2486,10 @@ export function ServiceApplicationView({
     setPanPreviewOpen(false);
     if (!record) return;
     setSubmitted(record);
+    setOpeningCashfree(true);
+    void Promise.resolve(onPayNow(record)).finally(() => {
+      setOpeningCashfree(false);
+    });
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -2506,11 +2547,26 @@ export function ServiceApplicationView({
           <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-center">
             <button
               type="button"
-              onClick={() => onPayNow(submitted)}
-              className="app-submit-pill"
+              disabled={openingCashfree}
+              onClick={() => {
+                setOpeningCashfree(true);
+                void Promise.resolve(onPayNow(submitted)).finally(() => {
+                  setOpeningCashfree(false);
+                });
+              }}
+              className="app-submit-pill disabled:opacity-60"
             >
-              <CreditCard className="h-4 w-4" />
-              Pay Now (Gateway)
+              {openingCashfree ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Opening Cashfree...
+                </>
+              ) : (
+                <>
+                  <CreditCard className="h-4 w-4" />
+                  Pay Now (Cashfree)
+                </>
+              )}
             </button>
             <button
               type="button"
@@ -3949,9 +4005,22 @@ export function ServiceApplicationView({
           Cancel
         </button>
 
-        <button type="submit" className="app-submit-pill shrink-0">
-          Submit Application
-          <ArrowRight className="h-4 w-4" />
+        <button
+          type="submit"
+          disabled={openingCashfree}
+          className="app-submit-pill shrink-0 disabled:opacity-70"
+        >
+          {openingCashfree ? (
+            <>
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Opening Cashfree...
+            </>
+          ) : (
+            <>
+              Submit Application
+              <ArrowRight className="h-4 w-4" />
+            </>
+          )}
         </button>
       </div>
 
