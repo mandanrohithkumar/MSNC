@@ -16,6 +16,7 @@ import {
   Languages,
   Layers,
   LayoutGrid,
+  Loader2,
   LogOut,
   MessageSquareWarning,
   Moon,
@@ -86,6 +87,7 @@ export function AdminDashboard({
     t,
     updateService,
     createService,
+    deleteService,
     overrideApplicationStatus,
     resolveGrievance,
     clearAuditLogs,
@@ -104,6 +106,9 @@ export function AdminDashboard({
   const [replyText, setReplyText] = useState("");
   const [unreadMessagesCount, setUnreadMessagesCount] = useState(0);
   const [addServiceOpen, setAddServiceOpen] = useState(false);
+  const [serviceToDelete, setServiceToDelete] = useState<ServiceItem | null>(null);
+  const [deletingService, setDeletingService] = useState(false);
+  const [deleteServiceError, setDeleteServiceError] = useState("");
 
   // Live poll unread direct customer messages for Super Admin sidebar badge
   useEffect(() => {
@@ -469,14 +474,28 @@ export function AdminDashboard({
                                     </span>
                                   )}
                                 </div>
-                                <button
-                                  type="button"
-                                  onClick={() => setConfiguringServiceId(svc.id)}
-                                  className="portal-btn-primary !h-7 !rounded-lg !px-2.5 !text-[11px] font-bold"
-                                >
-                                  <Edit3 className="h-3 w-3" />
-                                  <span>Edit</span>
-                                </button>
+                                <div className="flex items-center justify-end gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfiguringServiceId(svc.id)}
+                                    className="portal-btn-primary !h-7 !rounded-lg !px-2.5 !text-[11px] font-bold"
+                                  >
+                                    <Edit3 className="h-3 w-3" />
+                                    <span>Edit</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setDeleteServiceError("");
+                                      setServiceToDelete(svc);
+                                    }}
+                                    aria-label={`Delete ${svc.title}`}
+                                    title={`Delete ${svc.title}`}
+                                    className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-rose-500/25 bg-rose-500/10 text-rose-500 transition hover:border-rose-500 hover:bg-rose-500 hover:text-white active:scale-95"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
                               </div>
                             </td>
                           </tr>
@@ -963,6 +982,85 @@ export function AdminDashboard({
         onClose={() => setAddServiceOpen(false)}
         onSave={createService}
       />
+
+      {/* Delete Service Confirmation Modal */}
+      <ModalShell
+        open={Boolean(serviceToDelete)}
+        onClose={() => {
+          if (deletingService) return;
+          setServiceToDelete(null);
+          setDeleteServiceError("");
+        }}
+        title="Delete Service?"
+        subtitle={serviceToDelete ? serviceToDelete.categoryName : ""}
+        maxWidthClass="max-w-md"
+      >
+        <div className="space-y-4">
+          <p className="text-xs leading-relaxed text-[var(--text-secondary)] sm:text-sm">
+            Are you sure you want to delete &apos;
+            <strong className="font-bold text-[var(--text-primary)]">
+              {serviceToDelete?.title}
+            </strong>
+            &apos;? This will remove it from the catalog.
+          </p>
+
+          {deleteServiceError && (
+            <p
+              role="alert"
+              className="rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs font-medium text-rose-500"
+            >
+              {deleteServiceError}
+            </p>
+          )}
+
+          <div className="flex items-center justify-end gap-2 pt-1">
+            <button
+              type="button"
+              disabled={deletingService}
+              onClick={() => {
+                setServiceToDelete(null);
+                setDeleteServiceError("");
+              }}
+              className="portal-btn-secondary disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={deletingService}
+              onClick={() => {
+                if (!serviceToDelete) return;
+                setDeletingService(true);
+                setDeleteServiceError("");
+                void deleteService(serviceToDelete.id)
+                  .then((result) => {
+                    if (result.ok) {
+                      setServiceToDelete(null);
+                    } else {
+                      setDeleteServiceError(result.error || "Failed to delete service.");
+                    }
+                  })
+                  .finally(() => {
+                    setDeletingService(false);
+                  });
+              }}
+              className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {deletingService ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  Deleting...
+                </>
+              ) : (
+                <>
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Delete
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      </ModalShell>
     </div>
   );
 }

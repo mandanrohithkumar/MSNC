@@ -193,6 +193,7 @@ interface PortalContextValue {
   overrideApplicationStatus: (applicationId: string, status: ApplicationStatus) => void;
   updateService: (input: UpdateServiceInput) => void;
   createService: (input: Omit<ServiceItem, "id" | "fields" | "filterTags">) => ServiceItem;
+  deleteService: (serviceId: string) => Promise<{ ok: boolean; error?: string }>;
   saveLockerDocument: (
     docDef: DocumentTypeDef,
     file: File,
@@ -3736,6 +3737,64 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     };
   }, [hydrated]);
 
+  const deleteService = useCallback(
+    async (serviceId: string): Promise<{ ok: boolean; error?: string }> => {
+      const target = state.services.find((s) => s.id === serviceId);
+      if (!target) {
+        return { ok: false, error: "Service not found in catalog." };
+      }
+
+      if (serviceId.includes("-custom-")) {
+        try {
+          const res = await fetch(`/api/services?id=${encodeURIComponent(serviceId)}`, {
+            method: "DELETE",
+          });
+          if (!res.ok) {
+            const data = (await res.json().catch(() => null)) as { error?: string } | null;
+            return {
+              ok: false,
+              error: data?.error || `Failed to delete service (HTTP ${res.status}).`,
+            };
+          }
+        } catch {
+          return {
+            ok: false,
+            error: "Network error while deleting service. Please try again.",
+          };
+        }
+      }
+
+      const referencedCount = state.applications.filter(
+        (a) => a.serviceId === serviceId
+      ).length;
+
+      setState((prev) => {
+        const nextState: PortalState = {
+          ...prev,
+          services: prev.services.filter((s) => s.id !== serviceId),
+          auditLogs: appendLog(
+            prev.auditLogs,
+            makeLog(
+              prev.currentUser,
+              "Service Deleted",
+              target.title,
+              referencedCount > 0
+                ? `Removed from catalog (preserved ${referencedCount} past application/payment record(s))`
+                : `Permanently removed from catalog (${serviceId})`,
+              "warning"
+            )
+          ),
+        };
+        safeWriteAppState(nextState);
+        return nextState;
+      });
+
+      pushToast("Service deleted successfully", `"${target.title}" removed from catalog.`, "success");
+      return { ok: true };
+    },
+    [pushToast, state.applications, state.services]
+  );
+
   const updateService = useCallback(
     (input: UpdateServiceInput) => {
       setState((prev) => {
@@ -4188,6 +4247,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       overrideApplicationStatus,
       updateService,
       createService,
+      deleteService,
       saveLockerDocument,
       removeLockerDocument,
       clearLocker,
@@ -4246,6 +4306,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       overrideApplicationStatus,
       updateService,
       createService,
+      deleteService,
       saveLockerDocument,
       removeLockerDocument,
       clearLocker,
