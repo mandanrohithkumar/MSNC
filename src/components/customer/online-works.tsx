@@ -65,10 +65,30 @@ export function OnlineWorks({
       list.push(s);
       map.set(s.categoryId, list);
     }
-    return ONLINE_CATEGORIES.map((cat) => ({
+    const knownIds = new Set(ONLINE_CATEGORIES.map((c) => c.id));
+    const knownGroups = ONLINE_CATEGORIES.map((cat) => ({
       cat,
       items: map.get(cat.id) ?? [],
     })).filter((g) => g.items.length > 0);
+
+    // Automatically include custom categories created via Super Admin "+ Add Service"
+    const customGroups: Array<{ cat: OnlineCategoryMeta; items: ServiceItem[] }> = [];
+    for (const [catId, items] of map.entries()) {
+      if (knownIds.has(catId) || items.length === 0) continue;
+      customGroups.push({
+        cat: {
+          id: catId,
+          name: items[0].categoryName || "Custom Services",
+          description: `${items[0].categoryName || "Custom"} online portal services`,
+          iconName: items[0].iconName || "Globe",
+          officialUrl: items[0].officialUrl || "https://ts.meeseva.telangana.gov.in/",
+          filterTags: items[0].filterTags ?? [catId, "online"],
+        },
+        items,
+      });
+    }
+
+    return [...knownGroups, ...customGroups];
   }, [services]);
 
   const activeCategoryItems = useMemo(() => {

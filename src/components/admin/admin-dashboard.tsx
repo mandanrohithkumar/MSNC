@@ -19,6 +19,7 @@ import {
   LogOut,
   MessageSquareWarning,
   Moon,
+  Plus,
   Printer,
   RotateCcw,
   Search,
@@ -50,6 +51,7 @@ import type {
 import { ModalShell } from "../modals/modal-shell";
 import { PaymentBadge, StatusBadge } from "../status-badge";
 import { AccountsMgmtTab } from "./accounts-mgmt-tab";
+import { AddServiceModal } from "./add-service-modal";
 import { ServiceConfigView } from "./service-config-view";
 import { StaffMessagesPanel } from "../shared/staff-messages-panel";
 
@@ -83,6 +85,7 @@ export function AdminDashboard({
     state,
     t,
     updateService,
+    createService,
     overrideApplicationStatus,
     resolveGrievance,
     clearAuditLogs,
@@ -100,6 +103,7 @@ export function AdminDashboard({
   const [replyTarget, setReplyTarget] = useState<GrievanceRecord | null>(null);
   const [replyText, setReplyText] = useState("");
   const [unreadMessagesCount, setUnreadMessagesCount] = useState(0);
+  const [addServiceOpen, setAddServiceOpen] = useState(false);
 
   // Live poll unread direct customer messages for Super Admin sidebar badge
   useEffect(() => {
@@ -355,14 +359,24 @@ export function AdminDashboard({
                       </button>
                     ))}
                   </div>
-                  <div className="relative w-full sm:w-64">
-                    <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
-                    <input
-                      value={svcSearch}
-                      onChange={(e) => setSvcSearch(e.target.value)}
-                      placeholder="Search service, category, URL..."
-                      className="portal-input !py-1.5 !pl-9 !text-xs"
-                    />
+                  <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:flex-nowrap">
+                    <div className="relative min-w-0 flex-1 sm:w-56">
+                      <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
+                      <input
+                        value={svcSearch}
+                        onChange={(e) => setSvcSearch(e.target.value)}
+                        placeholder="Search service, category, URL..."
+                        className="portal-input !py-1.5 !pl-9 !text-xs"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setAddServiceOpen(true)}
+                      className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 text-xs font-bold text-emerald-600 shadow-xs backdrop-blur-md transition hover:border-emerald-500 hover:bg-emerald-500 hover:text-white active:scale-[0.97] dark:text-emerald-300"
+                    >
+                      <Plus className="h-4 w-4" />
+                      <span className="whitespace-nowrap">Add Service</span>
+                    </button>
                   </div>
                 </div>
 
@@ -943,6 +957,12 @@ export function AdminDashboard({
           </div>
         </form>
       </ModalShell>
+
+      <AddServiceModal
+        open={addServiceOpen}
+        onClose={() => setAddServiceOpen(false)}
+        onSave={createService}
+      />
     </div>
   );
 }

@@ -192,6 +192,7 @@ interface PortalContextValue {
   completeTask: (applicationId: string, completionNote?: string) => boolean;
   overrideApplicationStatus: (applicationId: string, status: ApplicationStatus) => void;
   updateService: (input: UpdateServiceInput) => void;
+  createService: (input: Omit<ServiceItem, "id" | "fields" | "filterTags">) => ServiceItem;
   saveLockerDocument: (
     docDef: DocumentTypeDef,
     file: File,
@@ -3628,6 +3629,113 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
     [pushToast, state.applications]
   );
 
+  const createService = useCallback(
+    (input: Omit<ServiceItem, "id" | "fields" | "filterTags">): ServiceItem => {
+      const slug = input.title
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 28);
+      const id = `${input.group === "meeseva" ? "ms" : "ow"}-custom-${slug || "svc"}-${Date.now().toString(36)}`;
+
+      const created: ServiceItem = {
+        ...input,
+        id,
+        title: input.title.trim(),
+        description:
+          input.description.trim() || `${input.title.trim()} application & portal submission.`,
+        price: Math.max(0, Math.round(input.price)),
+        waitingTime: input.waitingTime.trim() || "3–5 Working Days",
+        officialUrl: input.officialUrl.trim() || "https://ts.meeseva.telangana.gov.in/",
+        requiredDocs:
+          input.requiredDocs.length > 0 ? input.requiredDocs : ["Aadhaar Card"],
+        filterTags: [input.categoryId, input.group],
+        fields: [],
+      };
+
+      setState((prev) => {
+        const nextState: PortalState = {
+          ...prev,
+          services: [created, ...prev.services],
+          auditLogs: appendLog(
+            prev.auditLogs,
+            makeLog(
+              prev.currentUser,
+              "Service Created",
+              created.title,
+              `Category: ${created.categoryName} · Fee ₹${created.price} · Active: ${
+                created.isActive ? "Yes" : "No"
+              }`,
+              "success"
+            )
+          ),
+        };
+        safeWriteAppState(nextState);
+        return nextState;
+      });
+
+      void fetch("/api/services", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(created),
+      }).catch(() => {
+        // non-fatal; local catalog already updated
+      });
+
+      pushToast(
+        "Service added successfully",
+        created.isActive
+          ? `"${created.title}" is now live on the Customer Portal.`
+          : `"${created.title}" saved as hidden in Admin Catalog.`,
+        "success"
+      );
+      return created;
+    },
+    [pushToast]
+  );
+
+  // Merge custom server-stored services on hydration so all browsers/devices see them
+  useEffect(() => {
+    if (!hydrated) return;
+    let active = true;
+    fetch("/api/services", { cache: "no-store" })
+      .then((res) =>
+        res.ok ? (res.json() as Promise<{ ok?: boolean; services?: ServiceItem[] }>) : null
+      )
+      .then((data) => {
+        if (!active || !data?.ok || !Array.isArray(data.services) || data.services.length === 0) {
+          return;
+        }
+        setState((prev) => {
+          const map = new Map<string, ServiceItem>();
+          for (const s of prev.services) map.set(s.id, s);
+          let changed = false;
+          for (const remote of data.services!) {
+            if (!remote?.id) continue;
+            if (!map.has(remote.id)) {
+              changed = true;
+            }
+            map.set(remote.id, remote);
+          }
+          if (!changed) return prev;
+          return {
+            ...prev,
+            services: [
+              ...data.services!.filter((r) => Boolean(r?.id)),
+              ...prev.services.filter((s) => !data.services!.some((r) => r.id === s.id)),
+            ],
+          };
+        });
+      })
+      .catch(() => {
+        // non-fatal
+      });
+    return () => {
+      active = false;
+    };
+  }, [hydrated]);
+
   const updateService = useCallback(
     (input: UpdateServiceInput) => {
       setState((prev) => {
@@ -3655,6 +3763,16 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
             : {}),
           ...(input.customBoxes !== undefined ? { customBoxes: input.customBoxes } : {}),
         };
+
+        if (updated.id.includes("-custom-")) {
+          void fetch("/api/services", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(updated),
+          }).catch(() => {
+            // non-fatal
+          });
+        }
 
         return {
           ...prev,
@@ -4069,6 +4187,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       completeTask,
       overrideApplicationStatus,
       updateService,
+      createService,
       saveLockerDocument,
       removeLockerDocument,
       clearLocker,
@@ -4126,6 +4245,7 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       completeTask,
       overrideApplicationStatus,
       updateService,
+      createService,
       saveLockerDocument,
       removeLockerDocument,
       clearLocker,
