@@ -4,6 +4,13 @@ import {
   loadCustomServicesAsync,
   upsertCustomServiceAsync,
 } from "@/lib/server/service-store";
+import {
+  checkRateLimit,
+  getClientIp,
+  isSameOriginRequest,
+  rateLimitResponse,
+  sanitizePlainText,
+} from "@/lib/server/security";
 import type { ServiceItem } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -19,6 +26,12 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  if (!isSameOriginRequest(request)) {
+    return NextResponse.json({ ok: false, error: "Forbidden origin." }, { status: 403 });
+  }
+  const rl = checkRateLimit(`services-post:${getClientIp(request)}`, 40, 60_000);
+  if (!rl.allowed) return rateLimitResponse(rl.retryAfterSec);
+
   let body: Partial<ServiceItem>;
   try {
     body = (await request.json()) as Partial<ServiceItem>;
@@ -26,8 +39,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: "Invalid JSON payload." }, { status: 400 });
   }
 
-  const title = String(body.title ?? "").trim();
-  const categoryName = String(body.categoryName ?? "").trim();
+  const title = sanitizePlainText(body.title, 120);
+  const categoryName = sanitizePlainText(body.categoryName, 80);
   const price = Number(body.price);
 
   if (!title) {
@@ -61,6 +74,14 @@ export async function POST(request: Request) {
             .replace(/[^a-z0-9]+/g, "-")
             .replace(/^-+|-+$/g, "") || "custom-online";
 
+  const baseServicePrice = Number(body.servicePrice ?? body.price);
+  const marginPrice = Number(body.marginPrice ?? 0);
+  const computedTotalPrice =
+    Number.isFinite(baseServicePrice) && baseServicePrice >= 0
+      ? Math.max(0, Math.round(baseServicePrice)) +
+        (Number.isFinite(marginPrice) && marginPrice >= 0 ? Math.round(marginPrice) : 0)
+      : Math.max(0, Math.round(price));
+
   const created: ServiceItem = {
     id,
     group,
@@ -69,7 +90,10 @@ export async function POST(request: Request) {
     title,
     description:
       String(body.description ?? "").trim() || `${title} application & portal submission.`,
-    price: Math.max(0, Math.round(price)),
+    price: computedTotalPrice,
+    servicePrice: Number.isFinite(baseServicePrice) && baseServicePrice >= 0 ? Math.round(baseServicePrice) : computedTotalPrice,
+    marginPrice: Number.isFinite(marginPrice) && marginPrice >= 0 ? Math.round(marginPrice) : 0,
+    totalPrice: computedTotalPrice,
     waitingTime: String(body.waitingTime ?? "").trim() || "3–5 Working Days",
     officialUrl:
       String(body.officialUrl ?? "").trim() || "https://ts.meeseva.telangana.gov.in/",

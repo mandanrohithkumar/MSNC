@@ -12,7 +12,7 @@ export const OTP_EXPIRY_MINUTES = 15;
 export const META_APP_ID = "4688906214719786";
 export const DEFAULT_PORTAL_ACCESS_FEE_INR = 49;
 export const ROOT_SUPER_ADMIN_EMAIL = "mandan.rohithkumar23@gmail.com";
-export const ROOT_SUPER_ADMIN_PASSWORD = "Password@23@.@.@.@.";
+export const SUPER_ADMIN_ALLOWED_EMAILS = [ROOT_SUPER_ADMIN_EMAIL];
 
 export const ROOT_SUPER_ADMIN_ACCOUNT: UserAccount = {
   id: "USR-ADM-ROOT",
@@ -97,11 +97,42 @@ export const BANK_OPTIONS = [
   "HDFC Bank",
   "ICICI Bank",
   "Axis Bank",
-  "Union Bank of India",
-  "Canara Bank",
   "Kotak Mahindra Bank",
   "Bank of Baroda",
+  "Punjab National Bank (PNB)",
+  "Canara Bank",
+  "Union Bank of India",
+  "IndusInd Bank",
+  "IDFC FIRST Bank",
+  "Yes Bank",
+  "Federal Bank",
+  "Bank of India",
+  "Indian Bank",
+  "Central Bank of India",
+  "Indian Overseas Bank",
+  "UCO Bank",
+  "Bank of Maharashtra",
+  "Punjab & Sind Bank",
+  "RBL Bank",
+  "Bandhan Bank",
+  "South Indian Bank",
+  "Karur Vysya Bank",
+  "City Union Bank",
+  "Tamilnad Mercantile Bank",
+  "CSB Bank",
+  "DCB Bank",
+  "Jammu & Kashmir Bank",
+  "Karnataka Bank",
+  "Dhanlaxmi Bank",
+  "Nainital Bank",
+  "AU Small Finance Bank",
+  "Equitas Small Finance Bank",
+  "Ujjivan Small Finance Bank",
   "Telangana Grameena Bank",
+  "Andhra Pradesh Grameena Vikas Bank",
+  "IDBI Bank",
+  "HSBC Bank",
+  "Standard Chartered Bank",
 ];
 
 export const APPLICATION_STATUS_OPTIONS: ApplicationStatus[] = [

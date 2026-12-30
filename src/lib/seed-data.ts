@@ -2,7 +2,6 @@ import {
   DEMO_ACCOUNTS,
   ROOT_SUPER_ADMIN_ACCOUNT,
   ROOT_SUPER_ADMIN_EMAIL,
-  ROOT_SUPER_ADMIN_PASSWORD,
   makeUsernameFromEmail,
 } from "./constants";
 import { ALL_INITIAL_SERVICES } from "./services-catalog";
@@ -464,7 +463,7 @@ export function createInitialSeedState(): PortalState {
         email: ROOT_SUPER_ADMIN_EMAIL,
         phone: ROOT_SUPER_ADMIN_ACCOUNT.phone,
         role: "admin",
-        password: ROOT_SUPER_ADMIN_PASSWORD,
+        password: "",
         isPermanent: true,
         avatarInitials: ROOT_SUPER_ADMIN_ACCOUNT.avatarInitials,
         isOnline: false,

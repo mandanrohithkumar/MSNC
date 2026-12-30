@@ -99,8 +99,14 @@ export async function verifyCashfreeOrderStatus(
 export async function startDirectCashfreePayment(
   app: ApplicationRecord
 ): Promise<DirectCashfreeResult> {
+  const couponCode = app.formData?.coupon_code?.trim().toUpperCase() || undefined;
+  const rawBaseBeforeDiscount = Number(app.formData?.total_before_discount);
+  const amountForServer =
+    couponCode && Number.isFinite(rawBaseBeforeDiscount) && rawBaseBeforeDiscount > 0
+      ? normalizeCleanAmount(rawBaseBeforeDiscount)
+      : normalizeCleanAmount(app.fee);
   const cleanAmount = normalizeCleanAmount(app.fee);
-  if (cleanAmount <= 0) {
+  if (amountForServer <= 0) {
     return { status: "error", message: "Invalid payable amount for this service." };
   }
 
@@ -111,7 +117,8 @@ export async function startDirectCashfreePayment(
       body: JSON.stringify({
         applicationId: app.id,
         serviceTitle: app.serviceTitle,
-        amountInr: cleanAmount,
+        amountInr: amountForServer,
+        couponCode,
         customerPhone: app.customerPhone,
         customerName: app.customerName,
         customerEmail: app.customerEmail,

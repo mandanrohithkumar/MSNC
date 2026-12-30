@@ -14,7 +14,6 @@ import {
   OTP_EXPIRY_MINUTES,
   ROOT_SUPER_ADMIN_ACCOUNT,
   ROOT_SUPER_ADMIN_EMAIL,
-  ROOT_SUPER_ADMIN_PASSWORD,
   createBiometricAvatarDataUrl,
   doesTaskBelongToOwner,
   generateApplicationId,
@@ -96,6 +95,9 @@ interface UpdateServiceInput {
   title?: string;
   description?: string;
   price?: number;
+  servicePrice?: number;
+  marginPrice?: number;
+  totalPrice?: number;
   waitingTime?: string;
   officialUrl?: string;
   isActive?: boolean;
@@ -334,7 +336,7 @@ function normalizeStaffAccounts(
     ...(rootExisting ?? {}),
     id: ROOT_SUPER_ADMIN_ACCOUNT.id,
     email: ROOT_SUPER_ADMIN_EMAIL,
-    password: ROOT_SUPER_ADMIN_PASSWORD,
+    password: "",
     role: "admin",
     isPermanent: true,
   };
@@ -3800,15 +3802,33 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       setState((prev) => {
         const target = prev.services.find((s) => s.id === input.id);
         if (!target) return prev;
+        const nextServicePrice =
+          input.servicePrice !== undefined && Number.isFinite(input.servicePrice)
+            ? Math.max(0, Math.round(input.servicePrice))
+            : target.servicePrice;
+        const nextMarginPrice =
+          input.marginPrice !== undefined && Number.isFinite(input.marginPrice)
+            ? Math.max(0, Math.round(input.marginPrice))
+            : target.marginPrice;
+        const nextTotalPrice =
+          input.totalPrice !== undefined && Number.isFinite(input.totalPrice)
+            ? Math.max(0, Math.round(input.totalPrice))
+            : nextServicePrice !== undefined
+              ? nextServicePrice + (nextMarginPrice ?? 0)
+              : input.price !== undefined && Number.isFinite(input.price)
+                ? Math.max(0, Math.round(input.price))
+                : target.price;
+
         const updated: ServiceItem = {
           ...target,
           ...(input.title !== undefined ? { title: input.title.trim() || target.title } : {}),
           ...(input.description !== undefined
             ? { description: input.description.trim() || target.description }
             : {}),
-          ...(input.price !== undefined && Number.isFinite(input.price)
-            ? { price: Math.max(0, Math.round(input.price)) }
-            : {}),
+          price: nextTotalPrice,
+          ...(nextServicePrice !== undefined ? { servicePrice: nextServicePrice } : {}),
+          ...(nextMarginPrice !== undefined ? { marginPrice: nextMarginPrice } : {}),
+          totalPrice: nextTotalPrice,
           ...(input.waitingTime !== undefined
             ? { waitingTime: input.waitingTime.trim() || target.waitingTime }
             : {}),
@@ -3823,15 +3843,13 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
           ...(input.customBoxes !== undefined ? { customBoxes: input.customBoxes } : {}),
         };
 
-        if (updated.id.includes("-custom-")) {
-          void fetch("/api/services", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(updated),
-          }).catch(() => {
-            // non-fatal
-          });
-        }
+        void fetch("/api/services", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(updated),
+        }).catch(() => {
+          // non-fatal
+        });
 
         return {
           ...prev,

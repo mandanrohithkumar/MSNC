@@ -12,6 +12,12 @@ import {
   signGoogleSessionCookie,
   verifyGoogleStateCookie,
 } from "@/lib/server/google-oauth";
+import {
+  STAFF_SESSION_COOKIE_NAME,
+  STAFF_SESSION_TTL_SECONDS,
+  isAllowedSuperAdminEmail,
+  signStaffSession,
+} from "@/lib/server/security";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -137,6 +143,24 @@ export async function GET(request: Request) {
       path: "/",
       maxAge: GOOGLE_SESSION_TTL_SECONDS,
     });
+    if (isAllowedSuperAdminEmail(info.email)) {
+      const staffToken = signStaffSession({
+        id: "USR-ADM-ROOT",
+        email: info.email.toLowerCase(),
+        name: displayName,
+        role: "admin",
+        provider: "google",
+      });
+      response.cookies.set(STAFF_SESSION_COOKIE_NAME, staffToken, {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: isSecureRequest(request),
+        path: "/",
+        maxAge: STAFF_SESSION_TTL_SECONDS,
+      });
+    } else {
+      response.cookies.delete(STAFF_SESSION_COOKIE_NAME);
+    }
     return response;
   } catch (err) {
     console.error(

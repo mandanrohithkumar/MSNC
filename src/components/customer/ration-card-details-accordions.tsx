@@ -1,12 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Briefcase,
+  CheckCircle2,
   ChevronDown,
   FileText,
   Flame,
+  FolderOpen,
   Home,
+  Upload,
   UserCheck,
   Users,
 } from "lucide-react";
@@ -32,6 +35,9 @@ interface RationCardDetailsAccordionsProps {
     key: "headName" | "uid" | "mobileNo" | "resDoorNo" | "resDistrict" | "resMandal" | "resVillage" | "resPinCode",
     value: string
   ) => void;
+  attachedProofFileName?: string;
+  onUploadProofDoc?: (file: File | undefined) => void;
+  onOpenProofVault?: () => void;
 }
 
 const MEMBER_COLUMNS: Array<{
@@ -59,7 +65,11 @@ export function RationCardDetailsAccordions({
   sameAsResidence,
   onToggleSameAsResidence,
   onSyncCoreField,
+  attachedProofFileName,
+  onUploadProofDoc,
+  onOpenProofVault,
 }: RationCardDetailsAccordionsProps) {
+  const proofInputRef = useRef<HTMLInputElement | null>(null);
   const [openSection, setOpenSection] = useState<AccordionId | null>(null);
 
   const toggle = (id: AccordionId) => {
@@ -692,14 +702,56 @@ export function RationCardDetailsAccordions({
             placeholder="10-digit mobile number"
             mono
           />
-          <div className="sm:col-span-2">
+          <div className="space-y-2 sm:col-span-2">
             <InputField
               label="Proof Document"
               required
-              value={draft.proofDocument}
+              value={draft.proofDocument || attachedProofFileName || ""}
               onChange={(v) => setField("proofDocument", v)}
-              placeholder="Auto-filled from uploaded Proof Document"
+              placeholder="Upload a proof document below or enter document name"
             />
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2">
+              <input
+                ref={proofInputRef}
+                type="file"
+                accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  onUploadProofDoc?.(file);
+                  if (file) setField("proofDocument", file.name);
+                  e.target.value = "";
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => proofInputRef.current?.click()}
+                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-sky-500 px-3 py-1.5 text-[11px] font-bold text-white shadow-sm transition hover:bg-sky-600"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                <span>{attachedProofFileName ? "Replace Proof Document" : "Upload Proof Document"}</span>
+              </button>
+              {onOpenProofVault && (
+                <button
+                  type="button"
+                  onClick={onOpenProofVault}
+                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-strong)] px-3 py-1.5 text-[11px] font-semibold text-[var(--text-primary)] transition hover:border-sky-500/40"
+                >
+                  <FolderOpen className="h-3.5 w-3.5 text-sky-500" />
+                  <span>Use from Vault</span>
+                </button>
+              )}
+              {attachedProofFileName ? (
+                <span className="inline-flex min-w-0 items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-1 text-[10.5px] font-semibold text-emerald-600 dark:text-emerald-400">
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">{attachedProofFileName}</span>
+                </span>
+              ) : (
+                <span className="text-[10.5px] text-[var(--text-muted)]">
+                  PDF, JPG, PNG, WEBP · Max 5 MB
+                </span>
+              )}
+            </div>
           </div>
         </div>
       </AccordionShell>

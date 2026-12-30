@@ -800,6 +800,7 @@ function InboxOutboxFlyoutContent({
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState("");
+  const [lastSentNotice, setLastSentNotice] = useState("");
   const [serverMessages, setServerMessages] = useState<ServerCustomerDirectMessage[]>([]);
   const [serverOwners, setServerOwners] = useState<DirectStaffRecipient[]>([]);
   const [serverAdmins, setServerAdmins] = useState<DirectStaffRecipient[]>([]);
@@ -1132,6 +1133,8 @@ function InboxOutboxFlyoutContent({
       setServerMessages((prev) => [data.message!, ...prev]);
       setDraft("");
       setSubject("");
+      setLastSentNotice(`Sent to ${selectedRecipient.name}`);
+      window.setTimeout(() => setLastSentNotice(""), 4000);
       setSelectedRecipient(null);
     } catch {
       setSendError("Network error. Please retry.");
@@ -1339,8 +1342,17 @@ function InboxOutboxFlyoutContent({
                       <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-sky-500/20 text-[9.5px] font-extrabold text-sky-600 dark:text-sky-300">
                         {admin.avatarInitials}
                       </span>
-                      <span className="min-w-0 flex-1 truncate text-[11px] font-bold text-[var(--text-primary)]">
-                        {admin.name}
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[11px] font-bold text-[var(--text-primary)]">
+                          {admin.name}
+                        </span>
+                        <span
+                          className={`block text-[9px] font-semibold ${
+                            admin.isOnline ? "text-emerald-500" : "text-amber-500"
+                          }`}
+                        >
+                          {admin.isOnline ? "● Available" : "● Not available (message will be queued)"}
+                        </span>
                       </span>
                       <span className="shrink-0 rounded-full bg-sky-500/15 px-1.5 py-0.5 text-[8.5px] font-bold text-sky-600 dark:text-sky-300">
                         Super Admin
@@ -1376,13 +1388,15 @@ function InboxOutboxFlyoutContent({
                     </p>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setSelectedRecipient(null)}
-                  className="shrink-0 rounded-md border border-[var(--border-subtle)] px-1.5 py-0.5 text-[9.5px] font-bold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                >
-                  Change
-                </button>
+                {!(user.role === "customer" && selectedRecipient.role === "super_admin") && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedRecipient(null)}
+                    className="shrink-0 rounded-md border border-[var(--border-subtle)] px-1.5 py-0.5 text-[9.5px] font-bold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  >
+                    Change
+                  </button>
+                )}
               </div>
 
               <input
@@ -1414,6 +1428,13 @@ function InboxOutboxFlyoutContent({
                 <span>{sending ? "Sending..." : "Send Message"}</span>
               </button>
             </form>
+          )}
+
+          {lastSentNotice && (
+            <div className="flex shrink-0 items-center gap-1.5 rounded-lg border border-emerald-500/35 bg-emerald-500/12 px-2.5 py-1.5 text-[10.5px] font-bold text-emerald-600 dark:text-emerald-400">
+              <Check className="h-3.5 w-3.5 shrink-0" />
+              <span>Sent — {lastSentNotice}</span>
+            </div>
           )}
 
           {/* Sent Messages Log */}

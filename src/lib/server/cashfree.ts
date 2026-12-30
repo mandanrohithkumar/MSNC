@@ -31,6 +31,8 @@ export interface CashfreeOrderStatusResult {
   orderStatus?: string; // PAID | ACTIVE | EXPIRED | TERMINATED | TERMINATION_REQUESTED
   normalizedStatus?: "Pending" | "Paid" | "Failed" | "Cancelled" | "Expired";
   transactionId?: string;
+  cfPaymentId?: string;
+  bankReference?: string;
   paymentMethod?: string;
   paidAt?: string;
   failureReason?: string;
@@ -154,8 +156,10 @@ export async function fetchCashfreeOrderStatus(orderId: string): Promise<Cashfre
     const rawOrderStatus = (orderData.order_status ?? "").toUpperCase();
 
     if (rawOrderStatus === "PAID") {
-      // Fetch latest successful payment entry for real transaction ID & method
+      // Fetch latest successful payment entry for real transaction ID, UTR & method
       let transactionId: string | undefined;
+      let cfPaymentId: string | undefined;
+      let bankReference: string | undefined;
       let paymentMethod: string | undefined;
       let paidAt: string | undefined;
       try {
@@ -181,7 +185,9 @@ export async function fetchCashfreeOrderStatus(orderId: string): Promise<Cashfre
           }>;
           const success = payments.find((p) => (p.payment_status ?? "").toUpperCase() === "SUCCESS");
           if (success) {
-            transactionId = success.bank_reference || String(success.cf_payment_id ?? "");
+            cfPaymentId = success.cf_payment_id ? String(success.cf_payment_id) : undefined;
+            bankReference = success.bank_reference?.trim() || undefined;
+            transactionId = bankReference || cfPaymentId;
             paymentMethod = success.payment_group || "UPI";
             paidAt = success.payment_completion_time || new Date().toISOString();
           }
@@ -195,6 +201,8 @@ export async function fetchCashfreeOrderStatus(orderId: string): Promise<Cashfre
         orderStatus: rawOrderStatus,
         normalizedStatus: "Paid",
         transactionId: transactionId || `CF-${orderId}`,
+        cfPaymentId,
+        bankReference,
         paymentMethod: paymentMethod || "Cashfree",
         paidAt: paidAt || new Date().toISOString(),
       };

@@ -8,6 +8,13 @@ import {
   type DirectMessageRole,
   type PublicStaffRecipient,
 } from "@/lib/server/message-store";
+import {
+  checkRateLimit,
+  getClientIp,
+  isSameOriginRequest,
+  rateLimitResponse,
+  sanitizePlainText,
+} from "@/lib/server/security";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -90,6 +97,12 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  if (!isSameOriginRequest(request)) {
+    return NextResponse.json({ ok: false, error: "Forbidden origin." }, { status: 403 });
+  }
+  const rl = checkRateLimit(`messages-post:${getClientIp(request)}`, 40, 60_000);
+  if (!rl.allowed) return rateLimitResponse(rl.retryAfterSec);
+
   let body: Record<string, unknown>;
   try {
     body = (await request.json()) as Record<string, unknown>;
@@ -138,9 +151,9 @@ export async function POST(request: Request) {
   const recipientEmail = String(body.recipientEmail ?? "").trim();
   const recipientRole = normalizeRole(String(body.recipientRole ?? "super_admin"));
 
-  const applicationId = String(body.applicationId ?? "").trim() || undefined;
-  const subject = String(body.subject ?? "").trim().slice(0, 140) || undefined;
-  const messageBody = String(body.body ?? "").trim().slice(0, 4000);
+  const applicationId = sanitizePlainText(body.applicationId, 64) || undefined;
+  const subject = sanitizePlainText(body.subject, 140) || undefined;
+  const messageBody = sanitizePlainText(body.body, 4000);
 
   if (!senderId || !senderName) {
     return NextResponse.json({ ok: false, error: "Sender details are required." }, { status: 400 });

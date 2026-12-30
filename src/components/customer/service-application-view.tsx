@@ -204,12 +204,108 @@ export function ServiceApplicationView({
     };
   }, []);
 
+  const normalizeInrAmount = (v: unknown) => {
+    const n = Number(v);
+    return Number.isFinite(n) && n >= 0 ? Number(n.toFixed(2)) : 0;
+  };
+  void normalizeInrAmount;
+  const serviceBasePrice =
+    typeof service.servicePrice === "number" && Number.isFinite(service.servicePrice)
+      ? Math.max(0, Math.round(service.servicePrice))
+      : service.price;
+  const serviceMarginPrice =
+    typeof service.marginPrice === "number" && Number.isFinite(service.marginPrice)
+      ? Math.max(0, Math.round(service.marginPrice))
+      : 0;
+  const serviceTotalPrice =
+    typeof service.totalPrice === "number" && Number.isFinite(service.totalPrice)
+      ? Math.max(0, Math.round(service.totalPrice))
+      : serviceBasePrice + serviceMarginPrice;
+
+  const [couponInput, setCouponInput] = useState("");
+  const [couponApplying, setCouponApplying] = useState(false);
+  const [couponError, setCouponError] = useState("");
+  const [appliedCoupon, setAppliedCoupon] = useState<{
+    code: string;
+    description: string;
+    discountAmount: number;
+    finalAmount: number;
+  } | null>(null);
+
+  const effectivePayableFee = appliedCoupon
+    ? appliedCoupon.finalAmount
+    : serviceTotalPrice;
+
+  const handleApplyCoupon = async () => {
+    const clean = couponInput.trim().toUpperCase();
+    setCouponError("");
+    if (!clean) {
+      setCouponError("Enter a coupon code.");
+      return;
+    }
+    setCouponApplying(true);
+    try {
+      const res = await fetch("/api/coupons/validate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: clean, orderAmount: serviceTotalPrice }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        code?: string;
+        description?: string;
+        discountAmount?: number;
+        finalAmount?: number;
+        error?: string;
+      };
+      if (!res.ok || !data.ok || !data.code) {
+        setAppliedCoupon(null);
+        setCouponError(data.error || "Invalid or expired coupon code.");
+        return;
+      }
+      setAppliedCoupon({
+        code: data.code,
+        description: data.description || "Discount applied",
+        discountAmount: Number(data.discountAmount ?? 0),
+        finalAmount: Number(data.finalAmount ?? serviceTotalPrice),
+      });
+      pushToast("Coupon Applied", `${data.code}: Saved ₹${Number(data.discountAmount ?? 0)}`, "success");
+    } catch {
+      setCouponError("Network error validating coupon.");
+    } finally {
+      setCouponApplying(false);
+    }
+  };
+
   const submitOrPrompt = (input: Parameters<typeof submitApplication>[0]) => {
     if (isGuest) {
       promptGuestSignIn("submit applications");
       return null;
     }
-    return submitApplication(input);
+    const nextFormData: Record<string, string> = {
+      ...input.formData,
+      base_service_price: String(serviceBasePrice),
+      margin_work_price: String(serviceMarginPrice),
+      total_before_discount: String(serviceTotalPrice),
+      ...(appliedCoupon
+        ? {
+            coupon_code: appliedCoupon.code,
+            coupon_discount: String(appliedCoupon.discountAmount),
+          }
+        : {}),
+    };
+    const pricedService: ServiceItem = {
+      ...input.service,
+      servicePrice: serviceBasePrice,
+      marginPrice: serviceMarginPrice,
+      totalPrice: serviceTotalPrice,
+      price: effectivePayableFee,
+    };
+    return submitApplication({
+      ...input,
+      service: pricedService,
+      formData: nextFormData,
+    });
   };
 
   const isRationCard = service.id === "ms-ration-card";
@@ -476,11 +572,17 @@ export function ServiceApplicationView({
       }
     } else {
       const base = service.requiredDocs.length > 0 ? service.requiredDocs : ["Aadhaar Card"];
-      rawSlots = base.map((label, idx) => ({
-        key: `req_${idx}_${label.toLowerCase().replace(/[^a-z0-9]+/g, "_")}`,
-        label,
-        required: true,
-      }));
+      const seenSlugs = new Map<string, number>();
+      rawSlots = base.map((label) => {
+        const slug = label.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "doc";
+        const count = seenSlugs.get(slug) ?? 0;
+        seenSlugs.set(slug, count + 1);
+        return {
+          key: count === 0 ? `req_${slug}` : `req_${slug}_${count + 1}`,
+          label,
+          required: true,
+        };
+      });
       const lowerSet = base.map((s) => s.toLowerCase());
       if (!lowerSet.some((s) => s.includes("photo"))) {
         rawSlots.push({
@@ -1224,6 +1326,29 @@ export function ServiceApplicationView({
     });
   }, [isPan49a, phoneDigits, email, aadhaarDigits, district, mandal, village, town, street, pinCode, notes]);
 
+  const enrichVillagesFromServer = async (targetDistrict: string, targetMandal: string, targetPin?: string) => {
+    if (!targetMandal) return;
+    try {
+      const params = new URLSearchParams({ district: targetDistrict, mandal: targetMandal });
+      if (targetPin && targetPin.length === 6) params.set("pin", targetPin);
+      const res = await fetch(`/api/locations/villages?${params.toString()}`, { cache: "no-store" });
+      if (!res.ok) return;
+      const data = (await res.json()) as { ok?: boolean; villages?: VillageEntry[] };
+      if (data.ok && Array.isArray(data.villages) && data.villages.length > 0) {
+        setVillageOptions((prev) => {
+          const map = new Map<string, VillageEntry>();
+          for (const v of [...prev, ...data.villages!]) {
+            if (!v?.name) continue;
+            map.set(v.name.toLowerCase(), v);
+          }
+          return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
+        });
+      }
+    } catch {
+      // keep local Telangana dataset options
+    }
+  };
+
   // Cascading step 1: District -> reset & update Mandal + Village + PIN
   const handleDistrictChange = (nextDistrict: string) => {
     setDistrict(nextDistrict);
@@ -1240,6 +1365,7 @@ export function ServiceApplicationView({
     } else {
       setPinVerified(false);
     }
+    void enrichVillagesFromServer(nextDistrict, firstMandal);
   };
 
   // Cascading step 2: Mandal -> update Village / Locality + PIN
@@ -1255,6 +1381,7 @@ export function ServiceApplicationView({
     } else {
       setPinVerified(false);
     }
+    void enrichVillagesFromServer(district, nextMandal);
   };
 
   // Cascading step 3: Village / Locality -> auto-populate matching 6-digit PIN
@@ -1329,6 +1456,7 @@ export function ServiceApplicationView({
       ...prev,
       [slot.key]: {
         id,
+        slotKey: slot.key,
         fileId: id,
         dataUrl,
         docLabel: slot.label,
@@ -1348,6 +1476,7 @@ export function ServiceApplicationView({
       ...prev,
       [slot.key]: {
         id: entry.fileId,
+        slotKey: slot.key,
         fileId: entry.fileId,
         fileUrl: entry.fileUrl,
         dataUrl: entry.dataUrl,
@@ -1618,6 +1747,10 @@ export function ServiceApplicationView({
       return;
     }
 
+    const orderedUploadedDocs = docSlots
+      .map((s) => attachedDocs[s.key])
+      .filter((d): d is UploadedFileRef => Boolean(d));
+
     const record = submitOrPrompt({
       service,
       customerName: fullName,
@@ -1625,7 +1758,7 @@ export function ServiceApplicationView({
       customerEmail: email,
       customerAddress: formattedAddress,
       formData: enrichedFormData,
-      uploadedDocs: Object.values(attachedDocs),
+      uploadedDocs: orderedUploadedDocs,
       notes,
     });
     if (!record) return;
@@ -3751,6 +3884,16 @@ export function ServiceApplicationView({
                     setRationDraft((prev) => (prev ? updater(prev) : prev))
                   }
                   sameAsResidence={sameAsResidence}
+                  attachedProofFileName={attachedDocs.identity_address_proof?.fileName}
+                  onUploadProofDoc={(file) => {
+                    const proofSlot = docSlots.find((s) => s.key === "identity_address_proof") ?? {
+                      key: "identity_address_proof",
+                      label: "Proof Document",
+                      required: true,
+                    };
+                    void handleAttachFile(proofSlot, file);
+                  }}
+                  onOpenProofVault={() => setVaultOpenFor("identity_address_proof")}
                   onToggleSameAsResidence={(checked) => {
                     setSameAsResidence(checked);
                     if (checked) {
@@ -3993,6 +4136,69 @@ export function ServiceApplicationView({
           </p>
         </div>
       )}
+
+      {/* Billing Summary (Base + Margin - Coupon = Total Payable) & Coupon Input */}
+      <div className="mx-0 mb-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-4 py-3 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[var(--text-secondary)]">
+            <span>
+              Base: <strong className="font-mono text-[var(--text-primary)]">₹{serviceBasePrice}</strong>
+            </span>
+            {serviceMarginPrice > 0 && (
+              <span>
+                Margin / Work: <strong className="font-mono text-[var(--text-primary)]">₹{serviceMarginPrice}</strong>
+              </span>
+            )}
+            {appliedCoupon && (
+              <span className="text-emerald-600 dark:text-emerald-400">
+                Coupon ({appliedCoupon.code}): <strong className="font-mono">-₹{appliedCoupon.discountAmount}</strong>
+              </span>
+            )}
+            <span className="text-sm font-extrabold text-[var(--text-primary)]">
+              Total Payable: <span className="font-mono text-emerald-600 dark:text-emerald-400">₹{effectivePayableFee}</span>
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <input
+              type="text"
+              value={couponInput}
+              onChange={(e) => {
+                setCouponInput(e.target.value.toUpperCase());
+                setCouponError("");
+              }}
+              placeholder="Coupon code"
+              disabled={Boolean(appliedCoupon)}
+              className="portal-input !h-8 !w-36 !rounded-lg font-mono !text-[11px] uppercase"
+            />
+            {appliedCoupon ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setAppliedCoupon(null);
+                  setCouponInput("");
+                  setCouponError("");
+                }}
+                className="inline-flex h-8 items-center rounded-lg border border-rose-500/35 bg-rose-500/10 px-2.5 text-[11px] font-bold text-rose-500 hover:bg-rose-500/20"
+              >
+                Remove
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void handleApplyCoupon()}
+                disabled={couponApplying || !couponInput.trim()}
+                className="inline-flex h-8 items-center rounded-lg bg-sky-500 px-3 text-[11px] font-bold text-white transition hover:bg-sky-600 disabled:opacity-50"
+              >
+                {couponApplying ? "Checking..." : "Apply"}
+              </button>
+            )}
+          </div>
+        </div>
+        {couponError && (
+          <p className="mt-1.5 text-[11px] font-semibold text-rose-500">{couponError}</p>
+        )}
+      </div>
 
       {/* Bottom Action Bar: Cancel (Left) | Submit Application (Right) */}
       <div className="service-action-row border-t border-[var(--border-subtle)]">
