@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { LogIn, ShieldAlert, UserCheck } from "lucide-react";
-import { CENTER_SUPPORT, SUPER_ADMIN_ALLOWED_EMAILS, getOperatorDisplayLabel } from "@/lib/constants";
+import { CENTER_SUPPORT, getOperatorDisplayLabel } from "@/lib/constants";
 import {
   startDirectCashfreePayment,
   verifyCashfreeOrderStatus,
@@ -190,21 +190,9 @@ export function PortalShell() {
     setSearchQuery(value);
   };
 
-  const isAuthorizedSuperAdmin = Boolean(
-    user &&
-      !user.isGuest &&
-      user.role === "admin" &&
-      SUPER_ADMIN_ALLOWED_EMAILS.includes(user.email.trim().toLowerCase())
-  );
-
   const handleOpenAdminConsole = () => {
-    // Strictly require a verified, allowlisted Super Admin email session
-    if (!isAuthorizedSuperAdmin) {
-      pushToast(
-        "Access Restricted",
-        "Super Admin console is restricted strictly to authorized Google email accounts.",
-        "error"
-      );
+    // Strictly require a verified Super Admin session; never auto-escalate via switchRole
+    if (!state.currentUser || state.currentUser.isGuest || state.currentUser.role !== "admin") {
       return;
     }
     setApplyService(null);
@@ -328,7 +316,7 @@ export function PortalShell() {
               />
             )}
 
-            {effectiveWorkspace === "admin" && isAuthorizedSuperAdmin && (
+            {effectiveWorkspace === "admin" && !user.isGuest && user.role === "admin" && (
               <AdminDashboard
                 onViewReceipt={(txn) => setReceiptTxn(txn)}
                 onOpenProfile={() => setProfileOpen(true)}

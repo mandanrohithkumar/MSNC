@@ -75,20 +75,10 @@ export function ServiceConfigView({ service, onBack }: ServiceConfigViewProps) {
       ? `Note: ${service.description}`
       : `Note: Expected processing time ${service.waitingTime} · Online submission via ${service.categoryName}`);
 
-  // Editable core configuration state (Base Service Price + Margin / My Work Price -> Total Price)
-  const initialBasePrice =
-    typeof service.servicePrice === "number" && Number.isFinite(service.servicePrice)
-      ? service.servicePrice
-      : service.price;
-  const initialMarginPrice =
-    typeof service.marginPrice === "number" && Number.isFinite(service.marginPrice)
-      ? service.marginPrice
-      : 0;
-
+  // Editable core configuration state
   const [draftTitle, setDraftTitle] = useState(service.title);
   const [draftDesc, setDraftDesc] = useState(service.description);
-  const [draftServicePrice, setDraftServicePrice] = useState(String(initialBasePrice));
-  const [draftMarginPrice, setDraftMarginPrice] = useState(String(initialMarginPrice));
+  const [draftPrice, setDraftPrice] = useState(String(service.price));
   const [draftWait, setDraftWait] = useState(service.waitingTime);
   const [draftUrl, setDraftUrl] = useState(service.officialUrl);
   const [draftDocs, setDraftDocs] = useState<string[]>(service.requiredDocs);
@@ -113,18 +103,9 @@ export function ServiceConfigView({ service, onBack }: ServiceConfigViewProps) {
 
   // Re-sync local draft state if parent service prop switches
   useEffect(() => {
-    const nextBase =
-      typeof service.servicePrice === "number" && Number.isFinite(service.servicePrice)
-        ? service.servicePrice
-        : service.price;
-    const nextMargin =
-      typeof service.marginPrice === "number" && Number.isFinite(service.marginPrice)
-        ? service.marginPrice
-        : 0;
     setDraftTitle(service.title);
     setDraftDesc(service.description);
-    setDraftServicePrice(String(nextBase));
-    setDraftMarginPrice(String(nextMargin));
+    setDraftPrice(String(service.price));
     setDraftWait(service.waitingTime);
     setDraftUrl(service.officialUrl);
     setDraftDocs(service.requiredDocs);
@@ -157,11 +138,8 @@ export function ServiceConfigView({ service, onBack }: ServiceConfigViewProps) {
       ? MEESEVA_ICON_BG[service.id] ?? "rgba(59, 130, 246, 0.12)"
       : "var(--category-icon-bg)";
 
-  const parsedBasePrice = Number(draftServicePrice);
-  const parsedMarginPrice = Number(draftMarginPrice);
-  const safeBasePrice = Number.isFinite(parsedBasePrice) ? Math.max(0, Math.round(parsedBasePrice)) : initialBasePrice;
-  const safeMarginPrice = Number.isFinite(parsedMarginPrice) ? Math.max(0, Math.round(parsedMarginPrice)) : 0;
-  const previewPrice = safeBasePrice + safeMarginPrice;
+  const parsedPrice = Number(draftPrice);
+  const previewPrice = Number.isFinite(parsedPrice) ? Math.max(0, Math.round(parsedPrice)) : service.price;
 
   const handleSaveMainConfig = (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -169,35 +147,12 @@ export function ServiceConfigView({ service, onBack }: ServiceConfigViewProps) {
       id: service.id,
       title: draftTitle,
       description: draftDesc,
-      servicePrice: safeBasePrice,
-      marginPrice: safeMarginPrice,
-      totalPrice: previewPrice,
       price: previewPrice,
       waitingTime: draftWait,
       officialUrl: draftUrl,
       requiredDocs: draftDocs.filter((d) => d.trim().length > 0),
       ownerInstructions: draftOwnerInstructions.trim(),
       customBoxes,
-    });
-    void fetch("/api/services", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        ...service,
-        title: draftTitle,
-        description: draftDesc,
-        servicePrice: safeBasePrice,
-        marginPrice: safeMarginPrice,
-        totalPrice: previewPrice,
-        price: previewPrice,
-        waitingTime: draftWait,
-        officialUrl: draftUrl,
-        requiredDocs: draftDocs.filter((d) => d.trim().length > 0),
-        ownerInstructions: draftOwnerInstructions.trim(),
-        customBoxes,
-      }),
-    }).catch(() => {
-      // keep local portal state synced
     });
   };
 
@@ -312,8 +267,7 @@ export function ServiceConfigView({ service, onBack }: ServiceConfigViewProps) {
 
     setDraftTitle(initial.title);
     setDraftDesc(initial.description);
-    setDraftServicePrice(String(initial.servicePrice ?? initial.price));
-    setDraftMarginPrice(String(initial.marginPrice ?? 0));
+    setDraftPrice(String(initial.price));
     setDraftWait(initial.waitingTime);
     setDraftUrl(initial.officialUrl);
     setDraftDocs(initial.requiredDocs);
@@ -323,9 +277,6 @@ export function ServiceConfigView({ service, onBack }: ServiceConfigViewProps) {
       id: service.id,
       title: initial.title,
       description: initial.description,
-      servicePrice: initial.servicePrice ?? initial.price,
-      marginPrice: initial.marginPrice ?? 0,
-      totalPrice: initial.price,
       price: initial.price,
       waitingTime: initial.waitingTime,
       officialUrl: initial.officialUrl,
@@ -585,43 +536,18 @@ export function ServiceConfigView({ service, onBack }: ServiceConfigViewProps) {
                 </div>
                 <div>
                   <label className="mb-1 block text-[11px] font-semibold text-[var(--text-secondary)]">
-                    Base Service Price (₹)
+                    Service Fee (₹)
                   </label>
                   <input
                     required
                     type="number"
                     min={0}
-                    value={draftServicePrice}
-                    onChange={(e) => setDraftServicePrice(e.target.value)}
+                    value={draftPrice}
+                    onChange={(e) => setDraftPrice(e.target.value)}
                     className="portal-input !h-10 !rounded-xl font-mono !text-xs font-bold"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-[11px] font-semibold text-[var(--text-secondary)]">
-                    Margin / My Work Price (₹)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={draftMarginPrice}
-                    onChange={(e) => setDraftMarginPrice(e.target.value)}
-                    className="portal-input !h-10 !rounded-xl font-mono !text-xs font-bold"
-                  />
-                </div>
-                <div className="sm:col-span-2 flex items-center justify-between rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3.5 py-2.5">
-                  <div>
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
-                      Total Price (Customer Payable)
-                    </p>
-                    <p className="text-[10.5px] text-[var(--text-muted)]">
-                      Base ₹{safeBasePrice} + Margin ₹{safeMarginPrice}
-                    </p>
-                  </div>
-                  <span className="font-mono text-lg font-extrabold text-emerald-600 dark:text-emerald-400">
-                    ₹{previewPrice}
-                  </span>
-                </div>
-                <div className="sm:col-span-2">
                   <label className="mb-1 block text-[11px] font-semibold text-[var(--text-secondary)]">
                     Waiting Time (ETA)
                   </label>

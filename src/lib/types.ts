@@ -47,7 +47,6 @@ export type AdminTab =
   | "services"
   | "applications"
   | "payments"
-  | "coupons"
   | "grievances"
   | "messages"
   | "logs"
@@ -209,10 +208,7 @@ export interface ServiceItem {
   categoryName: string;
   title: string;
   description: string;
-  price: number; // Effective Total Price (service_price + margin_price)
-  servicePrice?: number; // Base service price (service_price)
-  marginPrice?: number; // Admin margin / work charge (margin_price)
-  totalPrice?: number; // Explicit computed total (total_price)
+  price: number;
   waitingTime: string;
   officialUrl: string;
   iconName: string;
@@ -226,7 +222,6 @@ export interface ServiceItem {
 
 export interface UploadedFileRef {
   id: string;
-  slotKey?: string;
   fileId?: string;
   fileUrl?: string;
   dataUrl?: string;
@@ -236,24 +231,6 @@ export interface UploadedFileRef {
   sizeBytes: number;
   lockerDocId?: string;
   uploadedAt: string;
-}
-
-export type CouponDiscountType = "flat" | "percent";
-
-export interface CouponRecord {
-  id: string;
-  code: string;
-  description: string;
-  discountType: CouponDiscountType;
-  discountValue: number;
-  minOrderAmount: number;
-  maxDiscountAmount?: number;
-  isActive: boolean;
-  expiresAt?: string;
-  usageLimit?: number;
-  usedCount: number;
-  createdAt: string;
-  updatedAt: string;
 }
 
 export interface ApplicationRecord {
@@ -293,14 +270,8 @@ export interface ApplicationRecord {
 }
 
 export interface TransactionRecord {
-  id: string; // TXN-XXXXXXXX or Payer UTR / Cashfree payment ID
+  id: string; // TXN-XXXXXXXX or Cashfree payment ID
   orderId?: string; // Cashfree order_id for deduplication across webhook + callback
-  cfPaymentId?: string; // Cashfree cf_payment_id
-  bankReference?: string; // Payer's actual UPI/Bank UTR / RRN transaction ID
-  couponCode?: string;
-  discountAmount?: number;
-  baseAmount?: number;
-  marginAmount?: number;
   applicationId: string;
   serviceTitle: string;
   customerId: string;

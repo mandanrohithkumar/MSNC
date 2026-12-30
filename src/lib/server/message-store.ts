@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { DEMO_ACCOUNTS, ROOT_SUPER_ADMIN_ACCOUNT, ROOT_SUPER_ADMIN_EMAIL } from "@/lib/constants";
+import { ROOT_SUPER_ADMIN_ACCOUNT, ROOT_SUPER_ADMIN_EMAIL } from "@/lib/constants";
 
 export type DirectMessageRole = "customer" | "owner" | "super_admin";
 export type DirectMessageStatus = "Sent" | "Delivered" | "Read";
@@ -55,15 +55,6 @@ const ROOT_ADMIN_RECIPIENT: PublicStaffRecipient = {
   isOnline: false,
 };
 
-const DEFAULT_OWNER_RECIPIENT: PublicStaffRecipient = {
-  id: DEMO_ACCOUNTS.owner.id,
-  name: DEMO_ACCOUNTS.owner.name,
-  email: DEMO_ACCOUNTS.owner.email,
-  role: "owner",
-  avatarInitials: DEMO_ACCOUNTS.owner.avatarInitials,
-  isOnline: true,
-};
-
 interface GlobalMessageRuntime {
   loaded?: boolean;
   store?: MessageStoreFile;
@@ -90,19 +81,13 @@ function defaultStore(): MessageStoreFile {
     version: 1,
     updatedAt: new Date().toISOString(),
     messages: [],
-    staffDirectory: [ROOT_ADMIN_RECIPIENT, DEFAULT_OWNER_RECIPIENT],
+    staffDirectory: [ROOT_ADMIN_RECIPIENT],
   };
 }
 
 function ensureRootAdmin(list: PublicStaffRecipient[]): PublicStaffRecipient[] {
   const byKey = new Map<string, PublicStaffRecipient>();
   byKey.set(ROOT_SUPER_ADMIN_EMAIL.toLowerCase(), ROOT_ADMIN_RECIPIENT);
-  const hasRealOwner = list.some(
-    (s) => s && s.role === "owner" && s.email && s.email.toLowerCase() !== ROOT_SUPER_ADMIN_EMAIL.toLowerCase()
-  );
-  if (!hasRealOwner) {
-    byKey.set(DEFAULT_OWNER_RECIPIENT.email.toLowerCase(), DEFAULT_OWNER_RECIPIENT);
-  }
   for (const item of list) {
     if (!item || !item.id || !item.name || !item.email) continue;
     const role: "owner" | "super_admin" =

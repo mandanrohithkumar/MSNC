@@ -11,7 +11,6 @@ import {
   createPaymentOrder,
   signOrderCookie,
 } from "@/lib/server/otp-store";
-import { evaluateCouponDiscountAsync } from "@/lib/server/coupon-store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,13 +26,7 @@ export async function POST(request: Request) {
   const applicationId = String(body.applicationId ?? "").trim().slice(0, 64);
   const serviceTitle = String(body.serviceTitle ?? "Portal Service").trim().slice(0, 100);
   const cleanAmount = normalizeInrAmount(body.amountInr);
-  const rawPhoneDigits = String(body.customerPhone ?? "").replace(/\D/g, "");
-  // Lock payment phone strictly to India (+91, 10-digit mobile)
-  const customerPhone =
-    rawPhoneDigits.length === 12 && rawPhoneDigits.startsWith("91")
-      ? rawPhoneDigits.slice(2)
-      : rawPhoneDigits.slice(-10);
-  const couponCode = String(body.couponCode ?? "").trim().toUpperCase();
+  const customerPhone = String(body.customerPhone ?? "").replace(/\D/g, "").slice(-10);
   const customerName = String(body.customerName ?? "Citizen").trim().slice(0, 80);
   const customerEmail = String(body.customerEmail ?? "").trim().slice(0, 120);
 
@@ -46,26 +39,8 @@ export async function POST(request: Request) {
       { status: 400 }
     );
   }
-  if (customerPhone && !/^[6-9]\d{9}$/.test(customerPhone)) {
-    return NextResponse.json(
-      { ok: false, error: "Only Indian (+91) 10-digit mobile numbers are supported for payments." },
-      { status: 400 }
-    );
-  }
 
-  let amountInr = Number(cleanAmount.toFixed(2));
-  let appliedCouponCode: string | undefined;
-  let appliedDiscountAmount = 0;
-
-  if (couponCode) {
-    const evalRes = await evaluateCouponDiscountAsync(couponCode, amountInr);
-    if (!evalRes.ok) {
-      return NextResponse.json({ ok: false, error: evalRes.error }, { status: 400 });
-    }
-    appliedCouponCode = evalRes.coupon.code;
-    appliedDiscountAmount = evalRes.discountAmount;
-    amountInr = evalRes.finalAmount;
-  }
+  const amountInr = Number(cleanAmount.toFixed(2));
   const cfg = getWhatsAppServerConfig();
   const cfCfg = getCashfreeConfig();
   const orderId = `ORD-${new Date().getFullYear()}-${randomBytes(4).toString("hex").toUpperCase()}`;
@@ -140,9 +115,6 @@ export async function POST(request: Request) {
     cashfreeEnv: cfCfg.configured ? cfCfg.env : undefined,
     cashfreePaymentSessionId,
     cashfreeError,
-    couponCode: appliedCouponCode,
-    discountAmount: appliedDiscountAmount,
-    countryCodeLocked: "+91",
     status: "PENDING",
     expiresAt: order.expiresAt,
   });

@@ -1,17 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  Check,
-  Copy,
-  CreditCard,
-  Download,
-  Filter,
-  LayoutGrid,
-  Printer,
-  Receipt,
-  RefreshCw,
-} from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { CreditCard, Printer, Receipt, RefreshCw } from "lucide-react";
 import { formatINR, formatShortDate } from "@/lib/constants";
 import { usePortal } from "@/lib/portal-store";
 import type { ApplicationRecord, TransactionRecord } from "@/lib/types";
@@ -76,30 +66,6 @@ export function HistoryPayments({
 
   const [serverTxns, setServerTxns] = useState<TransactionRecord[]>([]);
   const [refreshing, setRefreshing] = useState(false);
-  const [appsMenuOpen, setAppsMenuOpen] = useState(false);
-  const [statusFilter, setStatusFilter] = useState<"ALL" | "Success" | "Pending" | "Failed">("ALL");
-  const [copiedId, setCopiedId] = useState<string | null>(null);
-  const appsMenuRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    const onDocDown = (e: MouseEvent) => {
-      if (appsMenuRef.current && !appsMenuRef.current.contains(e.target as Node)) {
-        setAppsMenuOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", onDocDown);
-    return () => document.removeEventListener("mousedown", onDocDown);
-  }, []);
-
-  const handleCopyTxnId = async (value: string) => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopiedId(value);
-      window.setTimeout(() => setCopiedId((prev) => (prev === value ? null : prev)), 1500);
-    } catch {
-      // ignore clipboard restrictions
-    }
-  };
 
   const fetchServerTransactions = useCallback(
     async (manual = false) => {
@@ -193,45 +159,17 @@ export function HistoryPayments({
     );
   }, [state.applications, user, q]);
 
-  const filteredTxns = useMemo(() => {
-    return mergedTxns.filter((txn) => {
-      if (statusFilter !== "ALL" && txn.status !== statusFilter) return false;
-      if (!q) return true;
-      return (
-        txn.id.toLowerCase().includes(q) ||
-        (txn.orderId ?? "").toLowerCase().includes(q) ||
-        (txn.bankReference ?? "").toLowerCase().includes(q) ||
-        (txn.cfPaymentId ?? "").toLowerCase().includes(q) ||
-        txn.applicationId.toLowerCase().includes(q) ||
-        txn.serviceTitle.toLowerCase().includes(q) ||
-        txn.method.toLowerCase().includes(q) ||
-        txn.status.toLowerCase().includes(q)
-      );
-    });
-  }, [mergedTxns, q, statusFilter]);
-
-  const handleExportCsv = () => {
-    const header = ["Transaction ID", "Payer UTR", "Order ID", "Service", "Amount INR", "Method", "Status", "Date IST"];
-    const rows = filteredTxns.map((txn) => [
-      txn.id,
-      txn.bankReference || "",
-      txn.orderId || "",
-      txn.serviceTitle.replace(/,/g, " "),
-      txn.amount.toFixed(2),
-      txn.method,
-      txn.status,
-      formatISTDateTime(txn.createdAt).replace(/,/g, " "),
-    ]);
-    const csv = [header, ...rows].map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `msn-payment-history-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-    setAppsMenuOpen(false);
-  };
+  const filteredTxns = q
+    ? mergedTxns.filter(
+        (txn) =>
+          txn.id.toLowerCase().includes(q) ||
+          (txn.orderId ?? "").toLowerCase().includes(q) ||
+          txn.applicationId.toLowerCase().includes(q) ||
+          txn.serviceTitle.toLowerCase().includes(q) ||
+          txn.method.toLowerCase().includes(q) ||
+          txn.status.toLowerCase().includes(q)
+      )
+    : mergedTxns;
 
   const findTxn = (app: ApplicationRecord) =>
     mergedTxns.find(
@@ -251,96 +189,15 @@ export function HistoryPayments({
           </h2>
           <p className="text-xs text-[var(--text-muted)]">{t.historySubheading}</p>
         </div>
-        <div className="relative flex items-center gap-2" ref={appsMenuRef}>
-          <button
-            type="button"
-            onClick={() => void fetchServerTransactions(true)}
-            disabled={refreshing}
-            className="portal-btn-secondary !min-h-[36px] !rounded-full !px-3.5 !py-1.5 !text-xs font-bold"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
-            <span>Refresh</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setAppsMenuOpen((o) => !o)}
-            aria-expanded={appsMenuOpen}
-            aria-haspopup="menu"
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-bold text-[var(--text-primary)] shadow-sm transition hover:border-sky-500/45"
-          >
-            <LayoutGrid className="h-3.5 w-3.5 text-sky-500" />
-            <span>Apps</span>
-          </button>
-
-          {appsMenuOpen && (
-            <div
-              role="menu"
-              className="glass-panel-strong absolute right-0 top-11 z-[80] w-64 rounded-2xl border border-[var(--border-subtle)] p-2 shadow-2xl"
-            >
-              <p className="px-2.5 pb-1 pt-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                Payment History Tools
-              </p>
-              <div className="mb-1.5 space-y-1 border-b border-[var(--border-subtle)] pb-2">
-                <p className="flex items-center gap-1.5 px-2.5 text-[10.5px] font-semibold text-[var(--text-secondary)]">
-                  <Filter className="h-3 w-3 text-sky-500" />
-                  Filter by Status
-                </p>
-                <div className="grid grid-cols-2 gap-1 px-1.5">
-                  {(["ALL", "Success", "Pending", "Failed"] as const).map((st) => (
-                    <button
-                      key={st}
-                      type="button"
-                      onClick={() => {
-                        setStatusFilter(st);
-                        setAppsMenuOpen(false);
-                      }}
-                      className={`rounded-lg px-2 py-1 text-[11px] font-bold transition ${
-                        statusFilter === st
-                          ? "bg-sky-500 text-white"
-                          : "bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                      }`}
-                    >
-                      {st === "ALL" ? "All Records" : st}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={handleExportCsv}
-                className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-semibold text-[var(--text-primary)] transition hover:bg-[var(--bg-elevated)]"
-              >
-                <Download className="h-3.5 w-3.5 text-emerald-500" />
-                <span>Export CSV Ledger</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setAppsMenuOpen(false);
-                  window.print();
-                }}
-                className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-semibold text-[var(--text-primary)] transition hover:bg-[var(--bg-elevated)]"
-              >
-                <Printer className="h-3.5 w-3.5 text-sky-500" />
-                <span>Print Payment Report</span>
-              </button>
-              {mergedTxns[0] && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAppsMenuOpen(false);
-                    onViewReceipt(mergedTxns[0]);
-                  }}
-                  className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-semibold text-[var(--text-primary)] transition hover:bg-[var(--bg-elevated)]"
-                >
-                  <Receipt className="h-3.5 w-3.5 text-amber-500" />
-                  <span>Inspect Latest Receipt</span>
-                </button>
-              )}
-            </div>
-          )}
-        </div>
+        <button
+          type="button"
+          onClick={() => void fetchServerTransactions(true)}
+          disabled={refreshing}
+          className="portal-btn-secondary !min-h-[36px] !rounded-full !px-3.5 !py-1.5 !text-xs font-bold"
+        >
+          <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
+          <span>Refresh</span>
+        </button>
       </div>
 
       {/* Payment History Section (Real-Time Cashfree & Portal Transactions) */}
@@ -428,30 +285,9 @@ export function HistoryPayments({
                       className="transition hover:bg-[var(--bg-elevated)]/60"
                     >
                       <td className="px-4 py-3">
-                        <div className="flex items-center gap-1.5">
-                          <p className="font-mono font-semibold text-emerald-500">
-                            {txn.bankReference || txn.id}
-                          </p>
-                          <button
-                            type="button"
-                            onClick={() => void handleCopyTxnId(txn.bankReference || txn.id)}
-                            title="Copy Payer Transaction ID"
-                            className="text-[var(--text-muted)] hover:text-emerald-500"
-                          >
-                            {copiedId === (txn.bankReference || txn.id) ? (
-                              <Check className="h-3 w-3 text-emerald-500" />
-                            ) : (
-                              <Copy className="h-3 w-3" />
-                            )}
-                          </button>
-                        </div>
-                        {txn.bankReference && (
-                          <p className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
-                            Payer UTR / RRN
-                          </p>
-                        )}
+                        <p className="font-mono font-semibold text-emerald-500">{txn.id}</p>
                         {txn.orderId && txn.orderId !== txn.id && (
-                          <p className="font-mono text-[10px] text-sky-400">Order: {txn.orderId}</p>
+                          <p className="font-mono text-[10px] text-sky-400">{txn.orderId}</p>
                         )}
                       </td>
                       <td className="px-4 py-3">

@@ -29,7 +29,6 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Sun,
-  Tag,
   Trash2,
   UserCheck,
   Users,
@@ -54,7 +53,6 @@ import { ModalShell } from "../modals/modal-shell";
 import { PaymentBadge, StatusBadge } from "../status-badge";
 import { AccountsMgmtTab } from "./accounts-mgmt-tab";
 import { AddServiceModal } from "./add-service-modal";
-import { CouponsMgmtTab } from "./coupons-mgmt-tab";
 import { ServiceConfigView } from "./service-config-view";
 import { StaffMessagesPanel } from "../shared/staff-messages-panel";
 
@@ -241,11 +239,6 @@ export function AdminDashboard({
       label: "Revenue & Ledger",
       icon: <CreditCard className="h-4 w-4" />,
       badge: state.transactions.length,
-    },
-    {
-      id: "coupons",
-      label: "Coupons & Offers",
-      icon: <Tag className="h-4 w-4" />,
     },
     {
       id: "logs",
@@ -822,9 +815,6 @@ export function AdminDashboard({
               </div>
             </section>
           )}
-
-          {/* TAB: Coupons & Offers */}
-          {tab === "coupons" && <CouponsMgmtTab />}
 
           {/* TAB: Customer Messages (Live Direct Inbox for Super Admin) */}
           {tab === "messages" && (

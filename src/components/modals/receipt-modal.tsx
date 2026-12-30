@@ -55,20 +55,12 @@ export function ReceiptModal({ transaction, onClose }: ReceiptModalProps) {
         </div>
 
         <dl className="mt-4 space-y-2.5 text-xs">
-          <Row label="Payer Transaction ID / UTR" value={transaction.bankReference || transaction.id} mono />
-          {transaction.orderId && <Row label="Cashfree Order ID" value={transaction.orderId} mono />}
-          {transaction.cfPaymentId && <Row label="Gateway Payment ID" value={transaction.cfPaymentId} mono />}
+          <Row label="Transaction ID" value={transaction.id} mono />
           <Row label="Application ID" value={transaction.applicationId} mono />
           <Row label="Service Name" value={transaction.serviceTitle} />
           <Row label="Applicant Name" value={transaction.customerName} />
           <Row label="Applicant Phone" value={transaction.customerPhone} />
           <Row label="Payment Method" value={`${transaction.method} (${transaction.detail})`} />
-          {transaction.couponCode && (
-            <Row
-              label={`Coupon (${transaction.couponCode})`}
-              value={`-${formatINR(transaction.discountAmount ?? 0)}`}
-            />
-          )}
           <Row label="Date & Time" value={formatDateTime(transaction.createdAt)} />
           <Row label="Gateway Status" value={transaction.status} />
         </dl>

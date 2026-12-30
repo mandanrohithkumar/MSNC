@@ -34,7 +34,6 @@ export function AddServiceModal({ open, onClose, onSave }: AddServiceModalProps)
   );
   const [customCategoryName, setCustomCategoryName] = useState("");
   const [price, setPrice] = useState("");
-  const [marginPrice, setMarginPrice] = useState("0");
   const [waitingTime, setWaitingTime] = useState("3–5 Working Days");
   const [officialUrl, setOfficialUrl] = useState("https://ts.meeseva.telangana.gov.in/");
   const [description, setDescription] = useState("");
@@ -49,7 +48,6 @@ export function AddServiceModal({ open, onClose, onSave }: AddServiceModalProps)
     setOnlineCategoryId(ONLINE_CATEGORIES[0]?.id ?? "aadhaar");
     setCustomCategoryName("");
     setPrice("");
-    setMarginPrice("0");
     setWaitingTime("3–5 Working Days");
     setOfficialUrl("https://ts.meeseva.telangana.gov.in/");
     setDescription("");
@@ -87,13 +85,9 @@ export function AddServiceModal({ open, onClose, onSave }: AddServiceModalProps)
     }
 
     const parsedPrice = Number(price);
-    const parsedMargin = Number(marginPrice || "0");
     if (price.trim() === "" || !Number.isFinite(parsedPrice) || parsedPrice < 0) {
-      nextErrors.price = "Enter a valid Base Service Price in ₹ (0 or higher).";
+      nextErrors.price = "Enter a valid Service Fee in ₹ (0 or higher).";
     }
-    const safeBase = Number.isFinite(parsedPrice) ? Math.max(0, Math.round(parsedPrice)) : 0;
-    const safeMargin = Number.isFinite(parsedMargin) ? Math.max(0, Math.round(parsedMargin)) : 0;
-    const computedTotal = safeBase + safeMargin;
 
     if (categoryMode === "custom" && !customCategoryName.trim()) {
       nextErrors.category = "Enter a custom category name.";
@@ -138,10 +132,7 @@ export function AddServiceModal({ open, onClose, onSave }: AddServiceModalProps)
       title: cleanTitle,
       description:
         description.trim() || `${cleanTitle} submission and portal processing service.`,
-      price: computedTotal,
-      servicePrice: safeBase,
-      marginPrice: safeMargin,
-      totalPrice: computedTotal,
+      price: Math.round(parsedPrice),
       waitingTime: waitingTime.trim() || "3–5 Working Days",
       officialUrl: officialUrl.trim() || "https://ts.meeseva.telangana.gov.in/",
       iconName: group === "meeseva" ? "FileCheck2" : "Globe",
@@ -207,7 +198,7 @@ export function AddServiceModal({ open, onClose, onSave }: AddServiceModalProps)
 
           <div>
             <label className="mb-1 block text-xs font-semibold text-[var(--text-secondary)]">
-              Base Service Price (₹) <span className="text-rose-500">*</span>
+              Service Fee / Price (₹) <span className="text-rose-500">*</span>
             </label>
             <input
               type="number"
@@ -219,43 +210,12 @@ export function AddServiceModal({ open, onClose, onSave }: AddServiceModalProps)
                 setPrice(e.target.value);
                 setErrors((prev) => ({ ...prev, price: "" }));
               }}
-              placeholder="e.g., 40"
+              placeholder="e.g., 80"
               className="portal-input"
             />
             {errors.price && (
               <p className="mt-1 text-[11px] font-semibold text-rose-500">{errors.price}</p>
             )}
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-[var(--text-secondary)]">
-              Margin / My Work Price (₹)
-            </label>
-            <input
-              type="number"
-              min={0}
-              step={1}
-              inputMode="numeric"
-              value={marginPrice}
-              onChange={(e) => setMarginPrice(e.target.value)}
-              placeholder="e.g., 40"
-              className="portal-input"
-            />
-          </div>
-          <div className="sm:col-span-2 flex items-center justify-between rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3.5 py-2.5">
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
-                Total Price (Customer Payable)
-              </p>
-              <p className="text-[10.5px] text-[var(--text-muted)]">
-                Base ₹{Number.isFinite(Number(price)) ? Math.max(0, Math.round(Number(price))) : 0} + Margin ₹
-                {Number.isFinite(Number(marginPrice)) ? Math.max(0, Math.round(Number(marginPrice))) : 0}
-              </p>
-            </div>
-            <span className="font-mono text-lg font-extrabold text-emerald-600 dark:text-emerald-400">
-              ₹
-              {(Number.isFinite(Number(price)) ? Math.max(0, Math.round(Number(price))) : 0) +
-                (Number.isFinite(Number(marginPrice)) ? Math.max(0, Math.round(Number(marginPrice))) : 0)}
-            </span>
           </div>
         </div>
 
