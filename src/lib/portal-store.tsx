@@ -202,6 +202,9 @@ interface PortalContextValue {
       detectedDocumentType?: string;
       validationConfidence?: number;
       passedChecks?: string[];
+      existingFileId?: string;
+      existingDataUrl?: string;
+      silent?: boolean;
     }
   ) => Promise<boolean>;
   removeLockerDocument: (docTypeId: string) => Promise<void>;
@@ -3868,6 +3871,9 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         detectedDocumentType?: string;
         validationConfidence?: number;
         passedChecks?: string[];
+        existingFileId?: string;
+        existingDataUrl?: string;
+        silent?: boolean;
       }
     ): Promise<boolean> => {
       if (state.currentUser?.isGuest) {
@@ -3887,9 +3893,9 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
 
-      const fileId = await saveUploadedFile(file);
-      let dataUrl: string | undefined;
-      if (file.size <= MAX_INLINE_DATA_URL_BYTES) {
+      const fileId = validationMeta?.existingFileId ?? (await saveUploadedFile(file));
+      let dataUrl: string | undefined = validationMeta?.existingDataUrl;
+      if (dataUrl === undefined && file.size <= MAX_INLINE_DATA_URL_BYTES) {
         try {
           dataUrl = await fileToDataUrl(file);
         } catch {
@@ -3939,7 +3945,9 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         ),
       }));
 
-      pushToast("Uploaded to Locker", `${docDef.label} saved securely.`, "success");
+      if (!validationMeta?.silent) {
+        pushToast("Uploaded to Locker", `${docDef.label} saved securely.`, "success");
+      }
       return true;
     },
     [promptGuestSignIn, pushToast, state.currentUser?.isGuest]

@@ -20,12 +20,19 @@ import {
 } from "lucide-react";
 import { formatFileSize, formatShortDate } from "@/lib/constants";
 import {
-  ALLOWED_DOC_EXTENSIONS,
-  MAX_DOCUMENT_BYTES,
-  formatRejectionMessage,
-  getFileExtensionLower,
-  type DocumentValidationResult,
-} from "@/lib/document-validation-rules";
+  DOC_VAULT_UPDATED_EVENT,
+  SELF_PROFILE_ID,
+  deleteProfileVault,
+  getUserVaultKey,
+  readActiveProfileId,
+  readProfileVault,
+  readVaultProfiles,
+  writeActiveProfileId,
+  writeProfileVault,
+  writeVaultProfiles,
+  type VaultProfile,
+} from "@/lib/doc-profiles";
+import { validateDocumentWithServer } from "@/lib/validated-document-upload";
 import {
   ALL_DOCUMENT_TYPES,
   DOCUMENT_CATEGORIES,
@@ -53,85 +60,7 @@ const LOCKER_CATEGORY_ICON_COLORS: Record<string, string> = {
   financial: "text-rose-500",
 };
 
-interface VaultProfile {
-  id: string;
-  label: string;
-  createdAt: string;
-}
-
-const SELF_PROFILE_ID = "self";
 const QUICK_PROFILE_SUGGESTIONS = ["Mom", "Dad", "Spouse", "Brother", "Sister", "Child"];
-
-function profilesStorageKey(userKey: string): string {
-  return `msn_doc_profiles_v1_${userKey}`;
-}
-
-function profileVaultStorageKey(userKey: string, profileId: string): string {
-  return `msn_doc_profile_vault_v1_${userKey}_${profileId}`;
-}
-
-function safeReadProfiles(userKey: string): VaultProfile[] {
-  if (typeof window === "undefined") return [];
-  try {
-    const raw = window.localStorage.getItem(profilesStorageKey(userKey));
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (p): p is VaultProfile =>
-        Boolean(p) &&
-        typeof (p as VaultProfile).id === "string" &&
-        typeof (p as VaultProfile).label === "string" &&
-        (p as VaultProfile).id !== SELF_PROFILE_ID
-    );
-  } catch {
-    return [];
-  }
-}
-
-function safeWriteProfiles(userKey: string, profiles: VaultProfile[]): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(profilesStorageKey(userKey), JSON.stringify(profiles));
-  } catch {
-    // ignore storage quota errors
-  }
-}
-
-function safeReadProfileVault(userKey: string, profileId: string): Record<string, LockerEntry> {
-  if (typeof window === "undefined") return {};
-  try {
-    const raw = window.localStorage.getItem(profileVaultStorageKey(userKey, profileId));
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as unknown;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
-    return parsed as Record<string, LockerEntry>;
-  } catch {
-    return {};
-  }
-}
-
-function safeWriteProfileVault(
-  userKey: string,
-  profileId: string,
-  vault: Record<string, LockerEntry>
-): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(profileVaultStorageKey(userKey, profileId), JSON.stringify(vault));
-  } catch {
-    // ignore storage quota errors
-  }
-}
-
-function safeDeleteProfileVault(userKey: string, profileId: string): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.removeItem(profileVaultStorageKey(userKey, profileId));
-  } catch {
-    // ignore
-  }
-}
 
 export function DocumentLocker({ searchQuery = "" }: { searchQuery?: string }) {
   const {
@@ -146,10 +75,7 @@ export function DocumentLocker({ searchQuery = "" }: { searchQuery?: string }) {
   } = usePortal();
 
   const user = state.currentUser;
-  const userKey = useMemo(
-    () => (user?.id || user?.email || "guest").replace(/[^a-zA-Z0-9_-]/g, "_"),
-    [user?.id, user?.email]
-  );
+  const userKey = useMemo(() => getUserVaultKey(user), [user?.id, user?.email]);
 
   // Multi-person profile list (Self is always present and maps to state.locker)
   const [profiles, setProfiles] = useState<VaultProfile[]>([]);
@@ -184,18 +110,49 @@ export function DocumentLocker({ searchQuery = "" }: { searchQuery?: string }) {
   >({});
 
   // Load saved family member profiles & their independent vaults scoped to the logged-in user
-  useEffect(() => {
-    const loadedProfiles = safeReadProfiles(userKey);
+  // Also stay live-synced when MeeSeva Services / Online Works upload directly into the active profile.
+  const reloadProfilesAndVaults = useCallback(() => {
+    const loadedProfiles = readVaultProfiles(userKey);
     const loadedVaults: Record<string, Record<string, LockerEntry>> = {};
     for (const p of loadedProfiles) {
-      loadedVaults[p.id] = safeReadProfileVault(userKey, p.id);
+      loadedVaults[p.id] = readProfileVault(userKey, p.id);
     }
     setProfiles(loadedProfiles);
     setProfileVaults(loadedVaults);
-    setActiveProfileId(SELF_PROFILE_ID);
+    setActiveProfileId(readActiveProfileId(userKey));
+  }, [userKey]);
+
+  useEffect(() => {
+    reloadProfilesAndVaults();
     setSlotErrors({});
     setPreviewEntry(null);
-  }, [userKey]);
+  }, [reloadProfilesAndVaults]);
+
+  useEffect(() => {
+    const onVaultUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<{ userKey?: string }>).detail;
+      if (detail?.userKey && detail.userKey !== userKey) return;
+      const loadedProfiles = readVaultProfiles(userKey);
+      const loadedVaults: Record<string, Record<string, LockerEntry>> = {};
+      for (const p of loadedProfiles) {
+        loadedVaults[p.id] = readProfileVault(userKey, p.id);
+      }
+      setProfiles(loadedProfiles);
+      setProfileVaults(loadedVaults);
+      setActiveProfileId(readActiveProfileId(userKey));
+    };
+    const onStorage = (e: StorageEvent) => {
+      if (e.key && e.key.includes(userKey)) {
+        reloadProfilesAndVaults();
+      }
+    };
+    window.addEventListener(DOC_VAULT_UPDATED_EVENT, onVaultUpdated);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener(DOC_VAULT_UPDATED_EVENT, onVaultUpdated);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, [userKey, reloadProfilesAndVaults]);
 
   const selfDisplayName = useMemo(() => {
     if (!user || user.isGuest) return "Self";
@@ -239,6 +196,7 @@ export function DocumentLocker({ searchQuery = "" }: { searchQuery?: string }) {
   const switchProfile = (profileId: string) => {
     if (profileId === activeProfileId) return;
     setActiveProfileId(profileId);
+    writeActiveProfileId(userKey, profileId);
     setSlotErrors({});
     setPreviewEntry(null);
   };
@@ -280,14 +238,15 @@ export function DocumentLocker({ searchQuery = "" }: { searchQuery?: string }) {
 
     const nextProfiles = [...profiles, newProfile];
     setProfiles(nextProfiles);
-    safeWriteProfiles(userKey, nextProfiles);
+    writeVaultProfiles(userKey, nextProfiles);
     setProfileVaults((prev) => ({ ...prev, [newProfile.id]: {} }));
-    safeWriteProfileVault(userKey, newProfile.id, {});
+    writeProfileVault(userKey, newProfile.id, {});
 
     setAddModalOpen(false);
     setNewProfileName("");
     setAddProfileError("");
     setActiveProfileId(newProfile.id);
+    writeActiveProfileId(userKey, newProfile.id);
     setSlotErrors({});
     setPreviewEntry(null);
     pushToast(
@@ -329,7 +288,7 @@ export function DocumentLocker({ searchQuery = "" }: { searchQuery?: string }) {
       p.id === renameTarget.id ? { ...p, label: cleaned } : p
     );
     setProfiles(nextProfiles);
-    safeWriteProfiles(userKey, nextProfiles);
+    writeVaultProfiles(userKey, nextProfiles);
     setRenameTarget(null);
     pushToast("Profile Renamed", `Updated profile name to ${cleaned}.`, "success");
   };
@@ -347,17 +306,18 @@ export function DocumentLocker({ searchQuery = "" }: { searchQuery?: string }) {
 
     const nextProfiles = profiles.filter((p) => p.id !== targetId);
     setProfiles(nextProfiles);
-    safeWriteProfiles(userKey, nextProfiles);
+    writeVaultProfiles(userKey, nextProfiles);
 
     setProfileVaults((prev) => {
       const next = { ...prev };
       delete next[targetId];
       return next;
     });
-    safeDeleteProfileVault(userKey, targetId);
+    deleteProfileVault(userKey, targetId);
 
     if (activeProfileId === targetId) {
       setActiveProfileId(SELF_PROFILE_ID);
+      writeActiveProfileId(userKey, SELF_PROFILE_ID);
       setSlotErrors({});
       setPreviewEntry(null);
     }
@@ -423,7 +383,7 @@ export function DocumentLocker({ searchQuery = "" }: { searchQuery?: string }) {
 
     setProfileVaults((prev) => {
       const nextForProfile = { ...(prev[targetProfileId] ?? {}), [doc.id]: entry };
-      safeWriteProfileVault(userKey, targetProfileId, nextForProfile);
+      writeProfileVault(userKey, targetProfileId, nextForProfile);
       return { ...prev, [targetProfileId]: nextForProfile };
     });
 
@@ -444,7 +404,7 @@ export function DocumentLocker({ searchQuery = "" }: { searchQuery?: string }) {
     setProfileVaults((prev) => {
       const nextForProfile = { ...(prev[targetProfileId] ?? {}) };
       delete nextForProfile[docTypeId];
-      safeWriteProfileVault(userKey, targetProfileId, nextForProfile);
+      writeProfileVault(userKey, targetProfileId, nextForProfile);
       return { ...prev, [targetProfileId]: nextForProfile };
     });
     pushToast("Document Removed", `${existing.docLabel} (${activeProfile.label})`, "info");
@@ -461,7 +421,7 @@ export function DocumentLocker({ searchQuery = "" }: { searchQuery?: string }) {
       Object.values(targetVault).map((entry) => deleteUploadedFile(entry.fileId))
     );
     setProfileVaults((prev) => ({ ...prev, [targetProfileId]: {} }));
-    safeWriteProfileVault(userKey, targetProfileId, {});
+    writeProfileVault(userKey, targetProfileId, {});
     pushToast("Locker Cleared", `Removed all documents for ${activeProfile.label}.`, "info");
   };
 
@@ -475,89 +435,27 @@ export function DocumentLocker({ searchQuery = "" }: { searchQuery?: string }) {
     }
 
     clearSlotError(doc.id);
-
-    const ext = getFileExtensionLower(file.name);
-    if (!ALLOWED_DOC_EXTENSIONS.has(ext)) {
-      const msg = formatRejectionMessage(
-        doc.label,
-        "Only PDF, JPG, JPEG, and PNG files are allowed."
-      );
-      setSlotErrors((prev) => ({
-        ...prev,
-        [doc.id]: {
-          message: msg,
-          failedChecks: [`Unsupported file format (.${ext || "unknown"}).`],
-        },
-      }));
-      pushToast("Invalid Document", msg, "error");
-      return;
-    }
-
-    if (file.size <= 0) {
-      const msg = formatRejectionMessage(doc.label, "Uploaded file is empty (0 bytes).");
-      setSlotErrors((prev) => ({
-        ...prev,
-        [doc.id]: { message: msg, failedChecks: ["File is empty (0 bytes)."] },
-      }));
-      pushToast("Invalid Document", msg, "error");
-      return;
-    }
-
-    if (file.size > MAX_DOCUMENT_BYTES) {
-      const sizeMb = (file.size / (1024 * 1024)).toFixed(2);
-      const msg = formatRejectionMessage(
-        doc.label,
-        `File size (${sizeMb} MB) exceeds the strict 5 MB limit.`
-      );
-      setSlotErrors((prev) => ({
-        ...prev,
-        [doc.id]: {
-          message: msg,
-          failedChecks: [`File size (${sizeMb} MB) exceeds maximum 5 MB limit.`],
-        },
-      }));
-      pushToast("File Too Large", msg, "error");
-      return;
-    }
-
     setValidatingDocId(doc.id);
     try {
-      const formData = new FormData();
-      formData.append("docTypeId", doc.id);
-      formData.append("expectedDocumentType", doc.label);
-      formData.append("file", file);
-
-      const res = await fetch("/api/documents/validate", {
-        method: "POST",
-        body: formData,
-      });
-
-      const data = (await res.json().catch(() => null)) as DocumentValidationResult | null;
-
-      if (
-        !res.ok ||
-        !data ||
-        data.decision !== "APPROVED" ||
-        !data.isExactMatch ||
-        (data.failedChecks?.length ?? 0) > 0
-      ) {
-        const failedChecks = data?.failedChecks?.length
-          ? data.failedChecks
-          : ["Document verification failed. Please upload a clear, matching document."];
-        const msg =
-          data?.rejectionReason || formatRejectionMessage(doc.label, failedChecks[0]);
+      const outcome = await validateDocumentWithServer(doc.id, doc.label, file);
+      if (!outcome.ok) {
         setSlotErrors((prev) => ({
           ...prev,
           [doc.id]: {
-            message: msg,
-            detectedType: data?.detectedDocumentType,
-            failedChecks,
+            message: outcome.message,
+            detectedType: outcome.detectedDocumentType,
+            failedChecks: outcome.failedChecks,
           },
         }));
-        pushToast("Invalid Document", msg, "error");
+        pushToast(
+          outcome.code === "size" ? "File Too Large" : "Invalid Document",
+          outcome.message,
+          "error"
+        );
         return;
       }
 
+      const data = outcome.validation;
       const savedOk = await saveForActiveProfile(doc, file, {
         verified: true,
         detectedDocumentType: data.detectedDocumentType,
@@ -574,19 +472,6 @@ export function DocumentLocker({ searchQuery = "" }: { searchQuery?: string }) {
           "success"
         );
       }
-    } catch {
-      const msg = formatRejectionMessage(
-        doc.label,
-        "Unable to reach document verification service. Please try again."
-      );
-      setSlotErrors((prev) => ({
-        ...prev,
-        [doc.id]: {
-          message: msg,
-          failedChecks: ["Network or server error during OCR & Vision AI check."],
-        },
-      }));
-      pushToast("Verification Failed", msg, "error");
     } finally {
       setValidatingDocId(null);
     }

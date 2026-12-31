@@ -27,12 +27,27 @@ import {
   X,
 } from "lucide-react";
 import { MAX_UPLOAD_BYTES, formatFileSize, isValidMobile } from "@/lib/constants";
-import { UPLOAD_ACCEPT_ATTR, isAllowedUploadFile } from "@/lib/document-kind";
 import {
-  MAX_INLINE_DATA_URL_BYTES,
-  fileToDataUrl,
-  saveUploadedFile,
-} from "@/lib/file-storage";
+  DOC_VAULT_UPDATED_EVENT,
+  SELF_PROFILE_ID,
+  getUserVaultKey,
+  readActiveProfileId,
+  readProfileVault,
+  readVaultProfiles,
+  writeActiveProfileId,
+  type VaultProfile,
+} from "@/lib/doc-profiles";
+import {
+  findBestLockerMatch,
+  getDocumentTypeById,
+  resolveCanonicalDocMapping,
+  type SlotDocMapping,
+} from "@/lib/doc-slot-mapping";
+import {
+  STRICT_DOC_ACCEPT_ATTR,
+  validateAndUploadDocument,
+} from "@/lib/validated-document-upload";
+import { MAX_INLINE_DATA_URL_BYTES } from "@/lib/file-storage";
 import { DynamicIcon } from "@/lib/icon-map";
 import { usePortal } from "@/lib/portal-store";
 import {
@@ -133,7 +148,14 @@ export function ServiceApplicationView({
   onPayNow,
   onViewHistory,
 }: ServiceApplicationViewProps) {
-  const { state, submitApplication, pushToast, isGuest, promptGuestSignIn } = usePortal();
+  const {
+    state,
+    submitApplication,
+    saveLockerDocument,
+    pushToast,
+    isGuest,
+    promptGuestSignIn,
+  } = usePortal();
   const user = state.currentUser;
   const panelsScrollRef = useRef<HTMLDivElement | null>(null);
   const tabsStripRef = useRef<HTMLDivElement | null>(null);
@@ -528,7 +550,76 @@ export function ServiceApplicationView({
     correctionDraft?.modMemberAddition,
   ]);
 
-  const lockerEntries = useMemo(() => Object.values(state.locker), [state.locker]);
+  // Active vault profile state (respects Self, Mom, Dad, etc. isolation)
+  const userKey = useMemo(() => getUserVaultKey(user), [user?.id, user?.email]);
+  const [vaultProfiles, setVaultProfiles] = useState<VaultProfile[]>([]);
+  const [activeProfileId, setActiveProfileId] = useState<string>(SELF_PROFILE_ID);
+  const [externalProfileVault, setExternalProfileVault] = useState<
+    Record<string, import("@/lib/types").LockerEntry>
+  >({});
+
+  useEffect(() => {
+    const syncProfiles = () => {
+      const loaded = readVaultProfiles(userKey);
+      const nextActive = readActiveProfileId(userKey);
+      setVaultProfiles(loaded);
+      setActiveProfileId(nextActive);
+      setExternalProfileVault(
+        nextActive === SELF_PROFILE_ID ? {} : readProfileVault(userKey, nextActive)
+      );
+    };
+    syncProfiles();
+    const onVaultUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<{ userKey?: string }>).detail;
+      if (detail?.userKey && detail.userKey !== userKey) return;
+      syncProfiles();
+    };
+    const onStorage = (e: StorageEvent) => {
+      if (e.key && e.key.includes(userKey)) syncProfiles();
+    };
+    window.addEventListener(DOC_VAULT_UPDATED_EVENT, onVaultUpdated);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener(DOC_VAULT_UPDATED_EVENT, onVaultUpdated);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, [userKey]);
+
+  const selfProfileLabel = useMemo(() => {
+    if (!user || user.isGuest) return "Self";
+    const first = user.name?.trim().split(/\s+/)[0];
+    return first && first.length <= 16 ? first : "Self";
+  }, [user]);
+
+  const allVaultProfiles = useMemo<VaultProfile[]>(
+    () => [
+      { id: SELF_PROFILE_ID, label: selfProfileLabel, createdAt: "" },
+      ...vaultProfiles,
+    ],
+    [selfProfileLabel, vaultProfiles]
+  );
+
+  const activeProfile = useMemo(
+    () => allVaultProfiles.find((p) => p.id === activeProfileId) ?? allVaultProfiles[0],
+    [allVaultProfiles, activeProfileId]
+  );
+
+  const activeLocker = useMemo(
+    () =>
+      activeProfile.id === SELF_PROFILE_ID ? state.locker : externalProfileVault,
+    [activeProfile.id, state.locker, externalProfileVault]
+  );
+
+  const lockerEntries = useMemo(() => Object.values(activeLocker), [activeLocker]);
+
+  // Canonical 45-document mapping for every slot in this service
+  const slotMappings = useMemo<Record<string, SlotDocMapping | null>>(() => {
+    const map: Record<string, SlotDocMapping | null> = {};
+    for (const slot of docSlots) {
+      map[slot.key] = resolveCanonicalDocMapping(slot.label, slot.key);
+    }
+    return map;
+  }, [docSlots]);
 
   // Applicant fields
   const [fullName, setFullName] = useState(user?.name ?? "");
@@ -552,6 +643,20 @@ export function ServiceApplicationView({
 
   // Documents & extra service fields
   const [attachedDocs, setAttachedDocs] = useState<Record<string, UploadedFileRef>>({});
+  const [validatingSlotKey, setValidatingSlotKey] = useState<string | null>(null);
+  const [submitAttempted, setSubmitAttempted] = useState(false);
+  const [selectedDocTypeBySlot, setSelectedDocTypeBySlot] = useState<Record<string, string>>({});
+  const [slotErrors, setSlotErrors] = useState<
+    Record<
+      string,
+      {
+        message: string;
+        detectedDocumentType?: string;
+        failedChecks: string[];
+      }
+    >
+  >({});
+  const dismissedPrefillsRef = useRef<Set<string>>(new Set());
   const [vaultOpenFor, setVaultOpenFor] = useState<string | null>(null);
   const [dragOverKey, setDragOverKey] = useState<string | null>(null);
   const [formData, setFormData] = useState<Record<string, string>>({});
@@ -624,6 +729,11 @@ export function ServiceApplicationView({
     }
     setFormData(defaults);
     setAttachedDocs({});
+    setSlotErrors({});
+    setSelectedDocTypeBySlot({});
+    setValidatingSlotKey(null);
+    setSubmitAttempted(false);
+    dismissedPrefillsRef.current.clear();
     setVaultOpenFor(null);
     setNotes("");
     setTown("");
@@ -1302,48 +1412,179 @@ export function ServiceApplicationView({
     }
   };
 
+  // Documents Tab -> Service auto-prefill for matching verified entries in the active profile
+  useEffect(() => {
+    if (docSlots.length === 0) return;
+    setAttachedDocs((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const slot of docSlots) {
+        if (next[slot.key]) continue;
+        if (dismissedPrefillsRef.current.has(slot.key)) continue;
+        const mapping = slotMappings[slot.key];
+        const match = findBestLockerMatch(mapping, activeLocker);
+        if (!match) continue;
+        next[slot.key] = {
+          id: match.fileId,
+          fileId: match.fileId,
+          fileUrl: match.fileUrl,
+          dataUrl: match.dataUrl,
+          docLabel: slot.label,
+          fileName: match.fileName,
+          mimeType: match.mimeType,
+          sizeBytes: match.sizeBytes,
+          lockerDocId: match.docTypeId,
+          uploadedAt: match.uploadedAt,
+          verified: Boolean(match.verified),
+          detectedDocumentType: match.detectedDocumentType,
+          validationConfidence: match.validationConfidence,
+          syncedToVault: true,
+        };
+        changed = true;
+      }
+      return changed ? next : prev;
+    });
+  }, [docSlots, slotMappings, activeLocker, activeProfile.id]);
+
+  const handleSwitchVaultProfile = (nextProfileId: string) => {
+    if (nextProfileId === activeProfileId) return;
+    dismissedPrefillsRef.current.clear();
+    setSlotErrors({});
+    setSubmitAttempted(false);
+    setAttachedDocs((prev) => {
+      const next = { ...prev };
+      for (const [k, v] of Object.entries(next)) {
+        if (v.lockerDocId) delete next[k];
+      }
+      return next;
+    });
+    setActiveProfileId(nextProfileId);
+    writeActiveProfileId(userKey, nextProfileId);
+    setExternalProfileVault(
+      nextProfileId === SELF_PROFILE_ID ? {} : readProfileVault(userKey, nextProfileId)
+    );
+    pushToast(
+      "Profile Switched",
+      `Using document vault for ${
+        allVaultProfiles.find((p) => p.id === nextProfileId)?.label ?? "Self"
+      }.`,
+      "info"
+    );
+  };
+
   const handleAttachFile = async (slot: DocSlot, file: File | undefined) => {
     if (!file) return;
-    if (file.size > MAX_UPLOAD_BYTES) {
-      pushToast("File Too Large", `"${file.name}" exceeds the 5 MB limit.`, "error");
-      return;
-    }
-    if (!isAllowedUploadFile(file)) {
-      pushToast(
-        "Unsupported Format",
-        "Please upload PDF, JPG, PNG, WEBP, DOC, DOCX, CSV, or TXT files.",
-        "error"
-      );
-      return;
-    }
-    const id = await saveUploadedFile(file);
-    let dataUrl: string | undefined;
-    if (file.size <= MAX_INLINE_DATA_URL_BYTES) {
-      try {
-        dataUrl = await fileToDataUrl(file);
-      } catch {
-        dataUrl = undefined;
+    if (validatingSlotKey) return;
+
+    const mapping = slotMappings[slot.key] ?? null;
+    const chosenId = selectedDocTypeBySlot[slot.key] ?? mapping?.primaryDocTypeId ?? "";
+    const targetDocDef = mapping ? getDocumentTypeById(chosenId) ?? mapping.primaryDocType : null;
+
+    setSlotErrors((prev) => {
+      if (!prev[slot.key]) return prev;
+      const next = { ...prev };
+      delete next[slot.key];
+      return next;
+    });
+
+    setValidatingSlotKey(slot.key);
+    try {
+      const outcome = await validateAndUploadDocument({
+        file,
+        slotLabel: slot.label,
+        docTypeDef: targetDocDef,
+        syncToLocker: Boolean(mapping?.syncWithLocker && !isGuest),
+        userKey,
+        profileId: activeProfile.id,
+        onSaveToSelfLocker: saveLockerDocument,
+      });
+
+      if (!outcome.ok) {
+        setSlotErrors((prev) => ({
+          ...prev,
+          [slot.key]: {
+            message: outcome.message,
+            detectedDocumentType: outcome.detectedDocumentType,
+            failedChecks: outcome.failedChecks,
+          },
+        }));
+        pushToast(
+          outcome.code === "size" ? "File Too Large" : "Invalid Document",
+          outcome.message,
+          "error"
+        );
+        return;
       }
+
+      dismissedPrefillsRef.current.delete(slot.key);
+      setAttachedDocs((prev) => ({
+        ...prev,
+        [slot.key]: outcome.ref,
+      }));
+      if (outcome.syncedToVault && targetDocDef) {
+        pushToast(
+          "Verified & Synced to Vault",
+          `${targetDocDef.label} saved to ${activeProfile.label}'s Document Locker.`,
+          "success"
+        );
+      } else if (outcome.verified) {
+        pushToast(
+          "Document Verified",
+          `${slot.label} passed strict AI verification.`,
+          "success"
+        );
+      } else {
+        pushToast("Document Attached", `${slot.label}: ${file.name}`, "success");
+      }
+    } finally {
+      setValidatingSlotKey(null);
     }
-    setAttachedDocs((prev) => ({
-      ...prev,
-      [slot.key]: {
-        id,
-        fileId: id,
-        dataUrl,
-        docLabel: slot.label,
-        fileName: file.name,
-        mimeType: file.type || "application/octet-stream",
-        sizeBytes: file.size,
-        uploadedAt: new Date().toISOString(),
-      },
-    }));
-    pushToast("Document Attached", `${slot.label}: ${file.name}`, "success");
   };
 
   const handleSelectFromVault = (slot: DocSlot, lockerDocId: string) => {
-    const entry = state.locker[lockerDocId];
+    const entry = activeLocker[lockerDocId];
     if (!entry) return;
+    const mapping = slotMappings[slot.key] ?? null;
+    if (mapping && !mapping.candidateIds.includes(entry.docTypeId)) {
+      const expectedText = mapping.isStrictSingle
+        ? mapping.primaryDocType.label
+        : mapping.primaryDocType.label + " (or accepted proof)";
+      const msg = `Wrong document type — expected ${expectedText}. Selected "${entry.docLabel}" from vault.`;
+      setSlotErrors((prev) => ({
+        ...prev,
+        [slot.key]: {
+          message: msg,
+          detectedDocumentType: entry.docLabel,
+          failedChecks: [
+            `Vault item "${entry.docLabel}" does not match the required "${slot.label}" slot.`,
+          ],
+        },
+      }));
+      setVaultOpenFor(null);
+      pushToast("Wrong Document Type", msg, "error");
+      return;
+    }
+    if (mapping && !entry.verified) {
+      const msg = `"${entry.docLabel}" in your vault has not been verified yet. Please re-upload it so strict AI verification can run.`;
+      setSlotErrors((prev) => ({
+        ...prev,
+        [slot.key]: {
+          message: msg,
+          detectedDocumentType: entry.docLabel,
+          failedChecks: ["Document in vault is missing AI verification status."],
+        },
+      }));
+      setVaultOpenFor(null);
+      pushToast("Verification Required", msg, "error");
+      return;
+    }
+    dismissedPrefillsRef.current.delete(slot.key);
+    setSlotErrors((prev) => {
+      if (!prev[slot.key]) return prev;
+      const next = { ...prev };
+      delete next[slot.key];
+      return next;
+    });
     setAttachedDocs((prev) => ({
       ...prev,
       [slot.key]: {
@@ -1357,15 +1598,59 @@ export function ServiceApplicationView({
         sizeBytes: entry.sizeBytes,
         lockerDocId: entry.docTypeId,
         uploadedAt: entry.uploadedAt,
+        verified: Boolean(entry.verified),
+        detectedDocumentType: entry.detectedDocumentType,
+        validationConfidence: entry.validationConfidence,
+        syncedToVault: true,
       },
     }));
     setVaultOpenFor(null);
-    pushToast("Attached from Vault", `${entry.docLabel} linked to ${slot.label}.`, "success");
+    pushToast(
+      "Verified from Vault",
+      `${entry.docLabel} (${activeProfile.label}) attached to ${slot.label}.`,
+      "success"
+    );
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
+    if (validatingSlotKey) {
+      setError("Please wait for document verification to finish before submitting.");
+      scrollToMobilePanel(0);
+      return;
+    }
+    const invalidRequiredSlots = docSlots.filter((s) => {
+      if (!s.required) return false;
+      const attached = attachedDocs[s.key];
+      if (!attached) return true;
+      if (slotErrors[s.key]) return true;
+      const mapping = slotMappings[s.key];
+      if (mapping && !attached.verified) return true;
+      return false;
+    });
+    if (invalidRequiredSlots.length > 0) {
+      setSubmitAttempted(true);
+      const first = invalidRequiredSlots[0];
+      const names = invalidRequiredSlots
+        .slice(0, 3)
+        .map((s) => s.label)
+        .join(", ");
+      const extra =
+        invalidRequiredSlots.length > 3
+          ? ` +${invalidRequiredSlots.length - 3} more`
+          : "";
+      setError(
+        `Please upload and verify all required documents before submitting: ${names}${extra}.`
+      );
+      scrollToMobilePanel(0);
+      window.setTimeout(() => {
+        document
+          .getElementById(`doc-slot-${first.key}`)
+          ?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }, 120);
+      return;
+    }
     if (!fullName.trim()) {
       setError("Please enter the applicant's Full Name.");
       scrollToMobilePanel(1);
@@ -3148,27 +3433,110 @@ export function ServiceApplicationView({
             </div>
           )}
 
+          {/* Active Family / Document Vault Profile Selector (shown when user has added profiles) */}
+          {allVaultProfiles.length > 1 && (
+            <div className="mt-3 flex flex-wrap items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2">
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                <FolderLock className="h-3.5 w-3.5 text-sky-500" />
+                Vault Profile:
+              </span>
+              {allVaultProfiles.map((prof) => {
+                const isActive = prof.id === activeProfile.id;
+                return (
+                  <button
+                    key={prof.id}
+                    type="button"
+                    onClick={() => handleSwitchVaultProfile(prof.id)}
+                    className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold transition ${
+                      isActive
+                        ? "border-orange-500/45 bg-orange-500/15 text-orange-600 dark:text-orange-300"
+                        : "border-[var(--border-subtle)] bg-transparent text-[var(--text-secondary)] hover:border-sky-500/45 hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    {prof.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           {/* Document Upload Rows (swipeable carousel on <= 1023px, vertical stack on desktop) */}
           <div className="required-docs-swipe mt-5">
             {docSlots.map((slot) => {
               const attached = attachedDocs[slot.key];
               const isDrag = dragOverKey === slot.key;
               const isVaultOpen = vaultOpenFor === slot.key;
+              const isValidating = validatingSlotKey === slot.key;
+              const slotError = slotErrors[slot.key];
+              const mapping = slotMappings[slot.key] ?? null;
+              const activeDocTypeId =
+                selectedDocTypeBySlot[slot.key] ?? mapping?.primaryDocTypeId ?? "";
+              const activeDocTypeDef = mapping
+                ? getDocumentTypeById(activeDocTypeId) ?? mapping.primaryDocType
+                : null;
+
+              const isMissingRequired =
+                submitAttempted &&
+                slot.required &&
+                (!attached || Boolean(slotError) || Boolean(mapping && !attached.verified));
+              const isUnverifiedMapped = Boolean(attached && mapping && !attached.verified);
 
               return (
-                <div key={slot.key} className="required-doc-card space-y-1.5">
+                <div
+                  key={slot.key}
+                  id={`doc-slot-${slot.key}`}
+                  className={`required-doc-card space-y-1.5 rounded-xl transition ${
+                    isMissingRequired ? "ring-2 ring-rose-500/60 p-2 -m-2 bg-rose-500/5" : ""
+                  }`}
+                >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-bold text-[var(--text-primary)] sm:text-[13px]">
                       {slot.label}{" "}
                       {slot.required && <span className="text-rose-500">*</span>}
                     </span>
-                    <span
-                      className={`text-[11px] font-semibold ${
-                        slot.required ? "text-rose-500" : "text-[var(--text-muted)]"
-                      }`}
-                    >
-                      {slot.required ? "Required" : "Optional"}
-                    </span>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {isValidating ? (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-sky-500/35 bg-sky-500/10 px-2 py-0.5 text-[10.5px] font-bold text-sky-600 dark:text-sky-300">
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                          Verifying...
+                        </span>
+                      ) : attached ? (
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-bold ${
+                            isUnverifiedMapped
+                              ? "border-amber-500/35 bg-amber-500/12 text-amber-600 dark:text-amber-300"
+                              : "border-emerald-500/35 bg-emerald-500/12 text-emerald-600 dark:text-emerald-300"
+                          }`}
+                        >
+                          {attached.verified ? (
+                            <ShieldCheck className="h-3 w-3" />
+                          ) : (
+                            <CheckCircle2 className="h-3 w-3" />
+                          )}
+                          {attached.verified
+                            ? "Verified"
+                            : isUnverifiedMapped
+                              ? "Unverified"
+                              : "Uploaded"}
+                        </span>
+                      ) : slotError ? (
+                        <span className="rounded-full border border-rose-500/35 bg-rose-500/10 px-2 py-0.5 text-[10.5px] font-bold text-rose-500">
+                          Failed
+                        </span>
+                      ) : isMissingRequired ? (
+                        <span className="rounded-full border border-rose-500/35 bg-rose-500/10 px-2 py-0.5 text-[10.5px] font-bold text-rose-500">
+                          Missing
+                        </span>
+                      ) : (
+                        <span
+                          className={`text-[11px] font-semibold ${
+                            slot.required ? "text-rose-500" : "text-[var(--text-muted)]"
+                          }`}
+                        >
+                          {slot.required ? "Required" : "Optional"}
+                        </span>
+                      )}
+                    </div>
                   </div>
                   {slot.helper && (
                     <p className="text-[11px] leading-snug text-[var(--text-muted)]">
@@ -3176,52 +3544,147 @@ export function ServiceApplicationView({
                     </p>
                   )}
 
+                  {/* Composite / Alternate Slot Type Picker (e.g., POI / POA / POB / Residence Proof / Alternate) */}
+                  {!attached && mapping && !mapping.isStrictSingle && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                      <span className="text-[10.5px] font-semibold text-[var(--text-muted)]">
+                        {mapping.isAlternateSlot ? "Document type:" : "Verify as:"}
+                      </span>
+                      <select
+                        aria-label={`Select document type for ${slot.label}`}
+                        disabled={isValidating}
+                        value={activeDocTypeId}
+                        onChange={(e) => {
+                          setSelectedDocTypeBySlot((prev) => ({
+                            ...prev,
+                            [slot.key]: e.target.value,
+                          }));
+                          setSlotErrors((prev) => {
+                            if (!prev[slot.key]) return prev;
+                            const next = { ...prev };
+                            delete next[slot.key];
+                            return next;
+                          });
+                        }}
+                        className="portal-input !h-7 !w-auto !max-w-full !rounded-lg !px-2 !py-0.5 !text-[11px] font-semibold"
+                      >
+                        {mapping.candidateIds.map((cid) => {
+                          const def = getDocumentTypeById(cid);
+                          if (!def) return null;
+                          return (
+                            <option key={cid} value={cid}>
+                              {def.label}
+                            </option>
+                          );
+                        })}
+                      </select>
+                    </div>
+                  )}
+
                   {attached ? (
-                    <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3.5 py-2.5">
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        <FileCheck2 className="h-4 w-4 shrink-0 text-emerald-500" />
+                    <div
+                      className={`flex flex-wrap items-center justify-between gap-2.5 rounded-xl border px-3.5 py-2.5 ${
+                        isUnverifiedMapped
+                          ? "border-amber-500/40 bg-amber-500/10"
+                          : "border-emerald-500/35 bg-emerald-500/10"
+                      }`}
+                    >
+                      <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                        <FileCheck2
+                          className={`h-4 w-4 shrink-0 ${
+                            isUnverifiedMapped ? "text-amber-500" : "text-emerald-500"
+                          }`}
+                        />
                         <div className="min-w-0">
                           <p className="truncate text-xs font-semibold text-[var(--text-primary)]">
                             {attached.fileName}
                           </p>
                           <p className="text-[11px] text-[var(--text-muted)]">
                             {formatFileSize(attached.sizeBytes)}
-                            {attached.lockerDocId ? " · From Vault" : ""}
+                            {attached.lockerDocId
+                              ? attached.syncedToVault
+                                ? ` · Synced (${activeProfile.label})`
+                                : " · From Vault"
+                              : ""}
+                            {attached.validationConfidence
+                              ? ` · ${Math.round(attached.validationConfidence * 100)}% match`
+                              : ""}
                           </p>
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setAttachedDocs((prev) => {
-                            const next = { ...prev };
-                            delete next[slot.key];
-                            return next;
-                          })
-                        }
-                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[var(--text-muted)] transition hover:bg-rose-500/15 hover:text-rose-500"
-                        aria-label={`Remove ${slot.label}`}
-                      >
-                        <X className="h-4 w-4" />
-                      </button>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <label
+                          className={`portal-btn-secondary !rounded-lg !px-2.5 !py-1 !text-[11px] ${
+                            isValidating || Boolean(validatingSlotKey)
+                              ? "pointer-events-none opacity-65"
+                              : "cursor-pointer"
+                          }`}
+                        >
+                          {isValidating ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <Upload className="h-3 w-3" />
+                          )}
+                          {isValidating ? "Verifying..." : "Replace"}
+                          <input
+                            type="file"
+                            disabled={isValidating || Boolean(validatingSlotKey)}
+                            accept={STRICT_DOC_ACCEPT_ATTR}
+                            className="hidden"
+                            onChange={(e) => {
+                              void handleAttachFile(slot, e.target.files?.[0]);
+                              e.target.value = "";
+                            }}
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          disabled={isValidating}
+                          onClick={() => {
+                            dismissedPrefillsRef.current.add(slot.key);
+                            setSlotErrors((prev) => {
+                              if (!prev[slot.key]) return prev;
+                              const next = { ...prev };
+                              delete next[slot.key];
+                              return next;
+                            });
+                            setAttachedDocs((prev) => {
+                              const next = { ...prev };
+                              delete next[slot.key];
+                              return next;
+                            });
+                          }}
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[var(--text-muted)] transition hover:bg-rose-500/15 hover:text-rose-500 disabled:opacity-50"
+                          aria-label={`Remove ${slot.label}`}
+                          title="Remove"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      </div>
                     </div>
                   ) : (
                     <div
                       onDragOver={(e) => {
                         e.preventDefault();
-                        setDragOverKey(slot.key);
+                        if (!isValidating) setDragOverKey(slot.key);
                       }}
                       onDragLeave={() => setDragOverKey(null)}
                       onDrop={(e) => {
                         e.preventDefault();
                         setDragOverKey(null);
-                        void handleAttachFile(slot, e.dataTransfer.files?.[0]);
+                        if (!isValidating) {
+                          void handleAttachFile(slot, e.dataTransfer.files?.[0]);
+                        }
                       }}
                       className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed px-3.5 py-3 transition ${
-                        isDrag ? "border-sky-500 bg-sky-500/10" : ""
-                      }`}
-                      style={
                         isDrag
+                          ? "border-sky-500 bg-sky-500/10"
+                          : slotError
+                            ? "border-rose-500/50 bg-rose-500/5"
+                            : ""
+                      } ${isValidating ? "opacity-80" : ""}`}
+                      style={
+                        isDrag || slotError
                           ? undefined
                           : {
                               background: "var(--app-dropzone-bg)",
@@ -3229,16 +3692,25 @@ export function ServiceApplicationView({
                             }
                       }
                     >
-                      <label className="min-w-[140px] flex-1 cursor-pointer">
+                      <label
+                        className={`min-w-[140px] flex-1 ${
+                          isValidating ? "pointer-events-none" : "cursor-pointer"
+                        }`}
+                      >
                         <span className="block text-xs font-semibold text-[var(--text-secondary)]">
-                          Click or Drop to Attach...
+                          {isValidating
+                            ? `Scanning ${activeDocTypeDef?.label ?? slot.label}...`
+                            : "Click or Drop to Attach..."}
                         </span>
                         <span className="block text-[11px] text-[var(--text-muted)]">
-                          PDF, JPG, PNG (Max 5 MB)
+                          {activeDocTypeDef
+                            ? `Strict AI check (${activeDocTypeDef.label}) · PDF, JPG, PNG (Max 5 MB)`
+                            : "PDF, JPG, PNG (Max 5 MB)"}
                         </span>
                         <input
                           type="file"
-                          accept={UPLOAD_ACCEPT_ATTR}
+                          disabled={isValidating || Boolean(validatingSlotKey)}
+                          accept={STRICT_DOC_ACCEPT_ATTR}
                           className="hidden"
                           onChange={(e) => {
                             void handleAttachFile(slot, e.target.files?.[0]);
@@ -3250,29 +3722,41 @@ export function ServiceApplicationView({
                       <div className="flex shrink-0 items-center gap-2">
                         <button
                           type="button"
+                          disabled={isValidating}
                           onClick={() => {
                             if (lockerEntries.length === 0) {
                               pushToast(
                                 "Vault is Empty",
-                                "Upload documents inside the Document Locker tab to reuse them here.",
+                                `Upload documents inside the Document Locker tab (${activeProfile.label}) to reuse them here.`,
                                 "info"
                               );
                               return;
                             }
                             setVaultOpenFor(isVaultOpen ? null : slot.key);
                           }}
-                          className="app-vault-btn"
+                          className="app-vault-btn disabled:opacity-50"
                         >
                           <FolderLock className="h-3.5 w-3.5" />
                           Use from Vault
                         </button>
 
-                        <label className="portal-btn-secondary cursor-pointer !rounded-lg !px-3 !py-1.5 !text-xs">
-                          <Upload className="h-3.5 w-3.5" />
-                          Select
+                        <label
+                          className={`portal-btn-secondary !rounded-lg !px-3 !py-1.5 !text-xs ${
+                            isValidating || Boolean(validatingSlotKey)
+                              ? "pointer-events-none opacity-65"
+                              : "cursor-pointer"
+                          }`}
+                        >
+                          {isValidating ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Upload className="h-3.5 w-3.5" />
+                          )}
+                          {isValidating ? "Checking" : "Select"}
                           <input
                             type="file"
-                            accept={UPLOAD_ACCEPT_ATTR}
+                            disabled={isValidating || Boolean(validatingSlotKey)}
+                            accept={STRICT_DOC_ACCEPT_ATTR}
                             className="hidden"
                             onChange={(e) => {
                               void handleAttachFile(slot, e.target.files?.[0]);
@@ -3284,12 +3768,36 @@ export function ServiceApplicationView({
                     </div>
                   )}
 
+                  {slotError && !attached && (
+                    <div
+                      role="alert"
+                      className="rounded-xl border border-rose-500/35 bg-rose-500/10 p-2.5 text-[11px] leading-relaxed text-rose-600 dark:text-rose-300"
+                    >
+                      <div className="flex items-start gap-1.5 font-semibold">
+                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-500" />
+                        <span>{slotError.message}</span>
+                      </div>
+                      {slotError.detectedDocumentType && (
+                        <p className="mt-1 pl-5 text-[10px] font-medium text-rose-500/90">
+                          Detected: {slotError.detectedDocumentType}
+                        </p>
+                      )}
+                      {slotError.failedChecks.length > 0 && (
+                        <ul className="mt-1 list-disc space-y-0.5 pl-8 text-[10px]">
+                          {slotError.failedChecks.slice(0, 3).map((fc, idx) => (
+                            <li key={idx}>{fc}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )}
+
                   {/* Inline Vault Picker */}
                   {isVaultOpen && lockerEntries.length > 0 && (
                     <div className="rounded-xl border border-emerald-500/30 bg-[var(--bg-surface-strong)] p-2.5 shadow-lg">
                       <div className="mb-1.5 flex items-center justify-between px-1">
                         <span className="text-[11px] font-semibold text-emerald-500">
-                          Choose from Document Locker Vault
+                          Choose from Document Locker Vault ({activeProfile.label})
                         </span>
                         <button
                           type="button"
@@ -3301,21 +3809,43 @@ export function ServiceApplicationView({
                         </button>
                       </div>
                       <div className="max-h-40 space-y-1 overflow-y-auto">
-                        {lockerEntries.map((entry) => (
-                          <button
-                            key={entry.docTypeId}
-                            type="button"
-                            onClick={() => handleSelectFromVault(slot, entry.docTypeId)}
-                            className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition hover:bg-emerald-500/10"
-                          >
-                            <span className="truncate font-medium text-[var(--text-primary)]">
-                              {entry.docLabel}
-                            </span>
-                            <span className="shrink-0 text-[10px] text-[var(--text-muted)]">
-                              {formatFileSize(entry.sizeBytes)}
-                            </span>
-                          </button>
-                        ))}
+                        {[...lockerEntries]
+                          .sort((a, b) => {
+                            const aMatch = mapping?.candidateIds.includes(a.docTypeId) ? 0 : 1;
+                            const bMatch = mapping?.candidateIds.includes(b.docTypeId) ? 0 : 1;
+                            return aMatch - bMatch;
+                          })
+                          .map((entry) => {
+                            const isSlotMatch =
+                              !mapping || mapping.candidateIds.includes(entry.docTypeId);
+                            return (
+                              <button
+                                key={entry.docTypeId}
+                                type="button"
+                                onClick={() => handleSelectFromVault(slot, entry.docTypeId)}
+                                className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition ${
+                                  isSlotMatch
+                                    ? "hover:bg-emerald-500/12"
+                                    : "opacity-60 hover:bg-rose-500/10"
+                                }`}
+                              >
+                                <span className="flex min-w-0 items-center gap-1.5 font-medium text-[var(--text-primary)]">
+                                  {entry.verified && (
+                                    <ShieldCheck className="h-3 w-3 shrink-0 text-emerald-500" />
+                                  )}
+                                  <span className="truncate">{entry.docLabel}</span>
+                                  {mapping && isSlotMatch && (
+                                    <span className="shrink-0 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[9.5px] font-bold text-emerald-600 dark:text-emerald-300">
+                                      Match
+                                    </span>
+                                  )}
+                                </span>
+                                <span className="shrink-0 text-[10px] text-[var(--text-muted)]">
+                                  {formatFileSize(entry.sizeBytes)}
+                                </span>
+                              </button>
+                            );
+                          })}
                       </div>
                     </div>
                   )}
@@ -4007,10 +4537,15 @@ export function ServiceApplicationView({
 
         <button
           type="submit"
-          disabled={openingCashfree}
+          disabled={openingCashfree || Boolean(validatingSlotKey)}
           className="app-submit-pill shrink-0 disabled:opacity-70"
         >
-          {openingCashfree ? (
+          {validatingSlotKey ? (
+            <>
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Verifying Doc...
+            </>
+          ) : openingCashfree ? (
             <>
               <Loader2 className="h-4 w-4 animate-spin" />
               Opening Cashfree...

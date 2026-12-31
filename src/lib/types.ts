@@ -231,6 +231,10 @@ export interface UploadedFileRef {
   sizeBytes: number;
   lockerDocId?: string;
   uploadedAt: string;
+  verified?: boolean;
+  detectedDocumentType?: string;
+  validationConfidence?: number;
+  syncedToVault?: boolean;
 }
 
 export interface ApplicationRecord {
