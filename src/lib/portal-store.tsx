@@ -1316,10 +1316,15 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
           gender: user.gender ?? "Male",
           avatarUrl: user.avatarUrl,
           authProvider:
-            user.provider === "google" || user.provider === "whatsapp_otp" || user.provider === "biometric"
+            user.provider === "google" ||
+            user.provider === "whatsapp_otp" ||
+            user.provider === "otp" ||
+            user.provider === "biometric"
               ? user.provider
-              : "credentials",
-          phoneVerified: user.provider === "whatsapp_otp",
+              : digits.length === 10
+                ? "phone"
+                : "credentials",
+          phoneVerified: user.provider === "whatsapp_otp" || user.provider === "otp",
         });
       }
 
@@ -1538,6 +1543,8 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
         authProvider: "whatsapp_otp",
         phoneVerified: true,
         phoneVerifiedAt: rec.phoneVerifiedAt,
+        paymentStatus: txnInfo ? "Paid" : rec.paymentStatus,
+        paidAmountInr: txnInfo?.amountInr ?? rec.paidAmountInr,
         incrementLoginCount: false,
       });
 
@@ -1678,6 +1685,38 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
   const syncServerCustomerLogins = useCallback((records: ServerCustomerLoginRecord[]) => {
     if (!Array.isArray(records) || records.length === 0) return;
 
+    const toTimeMs = (iso?: string | null): number => {
+      if (!iso) return 0;
+      const t = new Date(iso).getTime();
+      return Number.isFinite(t) ? t : 0;
+    };
+
+    const deriveOnlineFromHistory = (rec: {
+      isOnline?: boolean;
+      lastLoginAt?: string | null;
+      lastLogoutAt?: string | null;
+      activityLogs?: CustomerActivityLogEntry[];
+    }): boolean => {
+      const loginMs = toTimeMs(rec.lastLoginAt);
+      const logoutMs = toTimeMs(rec.lastLogoutAt);
+      const latestLog = (rec.activityLogs ?? []).reduce<CustomerActivityLogEntry | null>(
+        (best, cur) => {
+          if (!cur?.timestamp) return best;
+          if (!best) return cur;
+          return toTimeMs(cur.timestamp) >= toTimeMs(best.timestamp) ? cur : best;
+        },
+        null
+      );
+      const logMs = toTimeMs(latestLog?.timestamp);
+      if (logMs > 0 && logMs >= Math.max(loginMs, logoutMs)) {
+        return latestLog?.event === "login";
+      }
+      if (loginMs > 0 || logoutMs > 0) {
+        return loginMs >= logoutMs;
+      }
+      return Boolean(rec.isOnline);
+    };
+
     setState((prev) => {
       const revokedSet = new Set(prev.revokedUserIds);
       let changed = false;
@@ -1685,55 +1724,92 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
       const nextTransactions = [...prev.transactions];
 
       for (const rec of records) {
-        const phone10 = rec.phone.replace(/\D/g, "").slice(-10);
-        const emailLower = rec.email.trim().toLowerCase();
+        if (!rec) continue;
+        const phone10 = String(rec.phone ?? "").replace(/\D/g, "").slice(-10);
+        const emailLower = String(rec.email ?? "").trim().toLowerCase();
+        const recId = String(rec.id ?? "").trim();
+        const recName = String(rec.name ?? "").trim() || (phone10 ? `Citizen ${phone10.slice(-4)}` : "Customer");
+        if (!recId && !phone10 && !emailLower) continue;
         if (
-          revokedSet.has(rec.id) ||
-          revokedSet.has(emailLower) ||
-          revokedSet.has(phone10)
+          revokedSet.has(recId) ||
+          (emailLower && revokedSet.has(emailLower)) ||
+          (phone10 && revokedSet.has(phone10))
         ) {
           continue;
         }
 
         const existingIdx = nextRegistered.findIndex(
           (acc) =>
-            acc.account.id === rec.id ||
+            acc.account.id === recId ||
             (phone10.length === 10 &&
-              acc.phone.replace(/\D/g, "").slice(-10) === phone10) ||
+              String(acc.phone ?? "").replace(/\D/g, "").slice(-10) === phone10) ||
             (emailLower &&
               !emailLower.endsWith("@whatsapp.msnportal.local") &&
               acc.email.toLowerCase() === emailLower)
         );
 
+        const recProviderRaw = String(rec.authProvider ?? "").trim().toLowerCase();
+        const isRecPhoneOtp =
+          recProviderRaw === "whatsapp_otp" ||
+          recProviderRaw === "phone" ||
+          recProviderRaw === "otp" ||
+          recProviderRaw === "sms";
+
         if (existingIdx >= 0) {
           const existing = nextRegistered[existingIdx];
-          const resolvedOnline =
-            typeof rec.isOnline === "boolean" ? rec.isOnline : existing.isOnline;
-          const resolvedLogout = rec.lastLogoutAt ?? existing.lastLogoutAt ?? null;
-          const resolvedAvatar = rec.avatarUrl || existing.account.avatarUrl;
           const mergedLogs = mergeCustomerActivityLogs(rec.activityLogs, existing.activityLogs);
+          const mergedLoginAt =
+            toTimeMs(rec.lastLoginAt) >= toTimeMs(existing.lastLoginAt)
+              ? rec.lastLoginAt
+              : existing.lastLoginAt;
+          const mergedLogoutAt =
+            toTimeMs(rec.lastLogoutAt) >= toTimeMs(existing.lastLogoutAt)
+              ? rec.lastLogoutAt ?? null
+              : existing.lastLogoutAt ?? null;
+          const resolvedOnline = deriveOnlineFromHistory({
+            isOnline:
+              toTimeMs(rec.lastLoginAt) >= toTimeMs(existing.lastLoginAt) &&
+              typeof rec.isOnline === "boolean"
+                ? rec.isOnline
+                : existing.isOnline,
+            lastLoginAt: mergedLoginAt,
+            lastLogoutAt: mergedLogoutAt,
+            activityLogs: mergedLogs,
+          });
+          const resolvedAvatar = rec.avatarUrl || existing.account.avatarUrl;
+          const resolvedPhoneVerified = Boolean(
+            existing.phoneVerified || rec.phoneVerified || isRecPhoneOtp
+          );
+          const resolvedAuthProvider = rec.authProvider || existing.authProvider;
+          const resolvedTotalLogins = Math.max(existing.totalLogins ?? 0, rec.totalLogins ?? 0);
+          const resolvedTotalLogouts = Math.max(existing.totalLogouts ?? 0, rec.totalLogouts ?? 0);
+          const resolvedPaidAmount = Math.max(existing.paidAmountInr ?? 0, rec.paidAmountInr ?? 0);
           const needsUpdate =
             existing.isOnline !== resolvedOnline ||
-            existing.lastLogoutAt !== resolvedLogout ||
+            existing.lastLogoutAt !== mergedLogoutAt ||
+            existing.lastLoginAt !== mergedLoginAt ||
             existing.account.avatarUrl !== resolvedAvatar ||
-            existing.phoneVerified !== Boolean(existing.phoneVerified || rec.phoneVerified) ||
-            existing.lastTransactionId !== rec.lastTransactionId ||
-            existing.paidAmountInr !== rec.paidAmountInr ||
-            existing.lastLoginAt !== rec.lastLoginAt ||
+            existing.account.name !== (recName || existing.account.name) ||
+            existing.phoneVerified !== resolvedPhoneVerified ||
+            existing.authProvider !== resolvedAuthProvider ||
+            existing.totalLogins !== resolvedTotalLogins ||
+            existing.totalLogouts !== resolvedTotalLogouts ||
+            existing.lastTransactionId !== (rec.lastTransactionId || existing.lastTransactionId) ||
+            existing.paidAmountInr !== resolvedPaidAmount ||
             mergedLogs.length !== (existing.activityLogs?.length ?? 0);
           if (needsUpdate) {
             nextRegistered[existingIdx] = {
               ...existing,
               phone: phone10 || existing.phone,
-              phoneVerified: Boolean(existing.phoneVerified || rec.phoneVerified),
+              phoneVerified: resolvedPhoneVerified,
               phoneVerifiedAt: rec.phoneVerifiedAt || existing.phoneVerifiedAt,
-              authProvider: rec.authProvider || existing.authProvider,
+              authProvider: resolvedAuthProvider,
               metaAppId: rec.metaAppId || existing.metaAppId,
               paymentStatus:
                 rec.paymentStatus === "Paid" || existing.paymentStatus === "Paid"
                   ? "Paid"
                   : "Unpaid",
-              paidAmountInr: Math.max(existing.paidAmountInr ?? 0, rec.paidAmountInr ?? 0),
+              paidAmountInr: resolvedPaidAmount,
               paymentMethod: rec.paymentMethod || existing.paymentMethod,
               upiId: rec.upiId || existing.upiId,
               utrNumber: rec.utrNumber || existing.utrNumber,
@@ -1741,17 +1817,14 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
               lastTransactionId: rec.lastTransactionId || existing.lastTransactionId,
               paidAt: rec.paidAt || existing.paidAt,
               isOnline: resolvedOnline,
-              lastLogoutAt: resolvedLogout,
-              totalLogouts: Math.max(existing.totalLogouts ?? 0, rec.totalLogouts ?? 0),
-              totalLogins: Math.max(existing.totalLogins ?? 0, rec.totalLogins ?? 0),
+              lastLogoutAt: mergedLogoutAt,
+              totalLogouts: resolvedTotalLogouts,
+              totalLogins: resolvedTotalLogins,
               activityLogs: mergedLogs,
-              lastLoginAt:
-                existing.lastLoginAt && existing.lastLoginAt > rec.lastLoginAt
-                  ? existing.lastLoginAt
-                  : rec.lastLoginAt,
+              lastLoginAt: mergedLoginAt,
               account: {
                 ...existing.account,
-                name: rec.name || existing.account.name,
+                name: recName || existing.account.name,
                 phone: phone10 || existing.account.phone,
                 avatarUrl: resolvedAvatar,
               },
@@ -1759,15 +1832,23 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
             changed = true;
           }
         } else {
-          const words = rec.name.split(/\s+/).filter(Boolean);
+          const words = recName.split(/\s+/).filter(Boolean);
           const initials =
             words.length >= 2
               ? `${words[0][0]}${words[1][0]}`.toUpperCase()
-              : rec.name.slice(0, 2).toUpperCase() || "CU";
+              : recName.slice(0, 2).toUpperCase() || "CU";
+          const safeEmail = emailLower || (phone10 ? `${phone10}@whatsapp.msnportal.local` : "");
+          const mergedLogs = mergeCustomerActivityLogs(rec.activityLogs);
+          const derivedOnline = deriveOnlineFromHistory({
+            isOnline: rec.isOnline,
+            lastLoginAt: rec.lastLoginAt,
+            lastLogoutAt: rec.lastLogoutAt ?? null,
+            activityLogs: mergedLogs,
+          });
           const account: UserAccount = {
-            id: rec.id,
-            name: rec.name,
-            email: emailLower,
+            id: recId || (phone10 ? `USR-WA-${phone10}` : `USR-${Date.now().toString(36)}`),
+            name: recName,
+            email: safeEmail,
             phone: phone10,
             gender: rec.gender,
             address: "Telangana, India",
@@ -1779,27 +1860,29 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
                 ? "google"
                 : rec.authProvider === "biometric"
                   ? "biometric"
-                  : rec.authProvider === "whatsapp_otp"
-                    ? "whatsapp_otp"
+                  : isRecPhoneOtp
+                    ? rec.authProvider === "whatsapp_otp"
+                      ? "whatsapp_otp"
+                      : "otp"
                     : "credentials",
             createdAt: rec.createdAt,
           };
           nextRegistered.unshift({
-            email: emailLower,
+            email: safeEmail,
             phone: phone10,
             gender: rec.gender,
             password: "",
             account,
-            username: makeUsernameFromEmail(emailLower, rec.name),
-            isOnline: Boolean(rec.isOnline),
+            username: makeUsernameFromEmail(safeEmail, recName),
+            isOnline: derivedOnline,
             lastLoginAt: rec.lastLoginAt,
             lastLogoutAt: rec.lastLogoutAt ?? null,
             totalLogins: rec.totalLogins,
             totalLogouts: rec.totalLogouts ?? 0,
-            activityLogs: mergeCustomerActivityLogs(rec.activityLogs),
+            activityLogs: mergedLogs,
             faceVerified: false,
             worksUploadedCount: 0,
-            phoneVerified: Boolean(rec.phoneVerified),
+            phoneVerified: Boolean(rec.phoneVerified || isRecPhoneOtp),
             phoneVerifiedAt: rec.phoneVerifiedAt,
             authProvider: rec.authProvider,
             metaAppId: rec.metaAppId,
@@ -1820,8 +1903,8 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
             id: rec.lastTransactionId,
             applicationId: rec.lastOrderId,
             serviceTitle: "Portal Verification & Access Fee",
-            customerId: rec.id,
-            customerName: rec.name,
+            customerId: recId,
+            customerName: recName,
             customerPhone: phone10,
             amount: rec.paidAmountInr,
             method: "UPI",

@@ -89,10 +89,19 @@ export interface UserAccount {
   createdAt: string;
 }
 
+export type CustomerAuthProvider =
+  | "whatsapp_otp"
+  | "phone"
+  | "otp"
+  | "sms"
+  | "google"
+  | "credentials"
+  | "biometric";
+
 export interface CustomerActivityLogEntry {
   event: "login" | "logout";
   timestamp: string;
-  provider?: "whatsapp_otp" | "google" | "credentials" | "biometric";
+  provider?: CustomerAuthProvider;
 }
 
 export interface ServerCustomerLoginRecord {
@@ -102,7 +111,7 @@ export interface ServerCustomerLoginRecord {
   phone: string;
   gender: GenderOption;
   avatarUrl?: string;
-  authProvider: "whatsapp_otp" | "google" | "credentials" | "biometric";
+  authProvider: CustomerAuthProvider;
   metaAppId: string;
   phoneVerified: boolean;
   phoneVerifiedAt: string;
@@ -141,7 +150,7 @@ export interface RegisteredCustomerCredential {
   worksUploadedCount?: number;
   phoneVerified?: boolean;
   phoneVerifiedAt?: string | null;
-  authProvider?: "whatsapp_otp" | "google" | "credentials" | "biometric";
+  authProvider?: CustomerAuthProvider;
   metaAppId?: string;
   paymentStatus?: PaymentStatus;
   paidAmountInr?: number;

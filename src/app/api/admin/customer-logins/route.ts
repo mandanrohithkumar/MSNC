@@ -1,9 +1,13 @@
 import { NextResponse } from "next/server";
 import { getWhatsAppServerConfig } from "@/lib/server/auth-config";
 import {
+  deriveCustomerIsOnline,
+  isGoogleCustomerRecord,
+  isPhoneOtpProvider,
   isSyntheticOrMockCustomer,
   listCustomerLoginsAsync,
   markCustomerLogoutAsync,
+  normalizeCustomerAuthProvider,
   removeCustomerLoginAsync,
   upsertCustomerLoginAsync,
 } from "@/lib/server/customer-store";
@@ -14,8 +18,24 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   const config = getWhatsAppServerConfig();
-  const records = await listCustomerLoginsAsync();
+  const rawRecords = await listCustomerLoginsAsync();
+  const records = rawRecords.map((r) => ({
+    ...r,
+    phone: r.phone ?? "",
+    email: r.email ?? "",
+    isOnline: deriveCustomerIsOnline(r),
+  }));
   const totalRevenueInr = records.reduce((sum, r) => sum + (r.paidAmountInr || 0), 0);
+  const googleCount = records.filter(isGoogleCustomerRecord).length;
+  const phoneCount = records.length - googleCount;
+  const whatsappVerifiedCount = records.filter(
+    (r) => Boolean(r.phoneVerified) || isPhoneOtpProvider(r.authProvider)
+  ).length;
+  const whatsappPaidCount = records.filter(
+    (r) =>
+      (Boolean(r.phoneVerified) || isPhoneOtpProvider(r.authProvider)) &&
+      r.paymentStatus === "Paid"
+  ).length;
 
   return NextResponse.json(
     {
@@ -25,8 +45,10 @@ export async function GET() {
       summary: {
         totalCustomers: records.length,
         onlineCount: records.filter((r) => r.isOnline).length,
-        whatsappVerifiedCount: records.filter((r) => r.phoneVerified).length,
-        googleCount: records.filter((r) => r.authProvider === "google").length,
+        whatsappVerifiedCount,
+        whatsappPaidCount,
+        googleCount,
+        phoneCount,
         paidCount: records.filter((r) => r.paymentStatus === "Paid").length,
         totalRevenueInr,
       },
@@ -73,17 +95,20 @@ export async function POST(request: Request) {
     );
   }
 
-  const rawProvider = String(body.authProvider ?? "credentials").toLowerCase();
-  const authProvider =
-    rawProvider === "whatsapp_otp" ||
-    rawProvider === "google" ||
-    rawProvider === "biometric"
-      ? rawProvider
-      : "credentials";
+  const authProvider = normalizeCustomerAuthProvider(
+    typeof body.authProvider === "string" ? body.authProvider : undefined,
+    Boolean(phone && phone.length === 10)
+  );
+  const phoneVerifiedResolved = Boolean(
+    body.phoneVerified ?? isPhoneOtpProvider(authProvider)
+  );
 
   const rawGender = String(body.gender ?? "Male");
   const gender: GenderOption =
     rawGender === "Female" || rawGender === "Other" ? rawGender : "Male";
+
+  const paymentStatus =
+    body.paymentStatus === "Paid" || body.paymentStatus === "paid" ? "Paid" : undefined;
 
   const config = getWhatsAppServerConfig();
   const record = await upsertCustomerLoginAsync({
@@ -95,9 +120,11 @@ export async function POST(request: Request) {
     avatarUrl,
     authProvider,
     metaAppId: config.metaAppId,
-    phoneVerified: Boolean(body.phoneVerified ?? authProvider === "whatsapp_otp"),
+    phoneVerified: phoneVerifiedResolved,
     phoneVerifiedAt:
       typeof body.phoneVerifiedAt === "string" ? body.phoneVerifiedAt : undefined,
+    paymentStatus,
+    amountInr: typeof body.paidAmountInr === "number" ? body.paidAmountInr : undefined,
     isOnline: true,
     incrementLoginCount: body.incrementLoginCount !== false,
   });

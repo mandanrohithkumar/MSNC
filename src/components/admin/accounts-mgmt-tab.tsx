@@ -49,6 +49,59 @@ import { AddRoleModal } from "./add-role-modal";
 
 type DirectoryRoleFilter = "customers" | "owners" | "admins";
 
+function deriveIsCustomerOnline(cust: RegisteredCustomerCredential): boolean {
+  const toMs = (iso?: string | null) => {
+    if (!iso) return 0;
+    const t = new Date(iso).getTime();
+    return Number.isFinite(t) ? t : 0;
+  };
+  const loginMs = toMs(cust.lastLoginAt);
+  const logoutMs = toMs(cust.lastLogoutAt);
+  const logs = cust.activityLogs ?? [];
+  const latestLog = logs.reduce<{ event: "login" | "logout"; timestamp: string } | null>(
+    (best, cur) => {
+      if (!cur?.timestamp) return best;
+      if (!best) return cur;
+      return toMs(cur.timestamp) >= toMs(best.timestamp) ? cur : best;
+    },
+    null
+  );
+  const logMs = toMs(latestLog?.timestamp);
+  if (logMs > 0 && logMs >= Math.max(loginMs, logoutMs)) {
+    return latestLog?.event === "login";
+  }
+  if (loginMs > 0 || logoutMs > 0) {
+    return loginMs >= logoutMs;
+  }
+  return Boolean(cust.isOnline);
+}
+
+function isPhoneOrOtpProvider(cust: RegisteredCustomerCredential): boolean {
+  const ap = String(cust.authProvider ?? "").trim().toLowerCase();
+  const up = String(cust.account.provider ?? "").trim().toLowerCase();
+  const matches = (p: string) =>
+    p === "whatsapp_otp" ||
+    p === "whatsapp" ||
+    p === "phone" ||
+    p === "phone_otp" ||
+    p === "otp" ||
+    p === "sms" ||
+    p === "sms_otp";
+  return Boolean(cust.phoneVerified) || matches(ap) || matches(up);
+}
+
+function getPhoneColumnBadgeLabel(cust: RegisteredCustomerCredential): string {
+  const ap = String(cust.authProvider ?? "").trim().toLowerCase();
+  const up = String(cust.account.provider ?? "").trim().toLowerCase();
+  if (ap === "whatsapp_otp" || up === "whatsapp_otp") return "WhatsApp OTP";
+  if (ap === "sms" || up === "sms" || ap === "otp" || up === "otp" || ap === "phone" || up === "phone") {
+    return "Phone / OTP";
+  }
+  if (ap === "biometric" || up === "biometric") return "Biometric";
+  if (cust.phoneVerified) return "Phone / OTP";
+  return "Email / Phone";
+}
+
 function formatCountdown(expiresAtIso: string, nowMs: number): { label: string; expired: boolean } {
   const diffMs = new Date(expiresAtIso).getTime() - nowMs;
   if (diffMs <= 0) {
@@ -111,9 +164,18 @@ export function AccountsMgmtTab() {
   const [staffToRemove, setStaffToRemove] = useState<StaffDirectoryAccount | null>(null);
   const addRoleAnchorRef = useRef<HTMLDivElement | null>(null);
 
-  const fetchServerLogins = useCallback(async () => {
+  const fetchServerLogins = useCallback(async (bustCache = false) => {
     try {
-      const res = await fetch("/api/admin/customer-logins", { cache: "no-store" });
+      const url = bustCache
+        ? `/api/admin/customer-logins?_t=${Date.now()}`
+        : "/api/admin/customer-logins";
+      const res = await fetch(url, {
+        cache: "no-store",
+        headers: {
+          "Cache-Control": "no-cache, no-store, must-revalidate",
+          Pragma: "no-cache",
+        },
+      });
       if (!res.ok) return;
       const data = (await res.json()) as {
         ok?: boolean;
@@ -213,21 +275,21 @@ export function AccountsMgmtTab() {
 
   // 4 Top Summary Stats
   const liveCustomersCount = useMemo(
-    () => state.registeredAccounts.filter((c) => Boolean(c.isOnline)).length,
+    () => state.registeredAccounts.filter((c) => deriveIsCustomerOnline(c)).length,
     [state.registeredAccounts]
   );
   const liveStaffCount = useMemo(
     () => state.staffAccounts.filter((s) => s.isOnline).length,
     [state.staffAccounts]
   );
-  const faceVerifiedCount = useMemo(
-    () => state.registeredAccounts.filter((c) => Boolean(c.faceVerified)).length,
+  const whatsappOtpCount = useMemo(
+    () => state.registeredAccounts.filter((c) => isPhoneOrOtpProvider(c)).length,
     [state.registeredAccounts]
   );
   const whatsappPaidCount = useMemo(
     () =>
       state.registeredAccounts.filter(
-        (c) => Boolean(c.phoneVerified) && c.paymentStatus === "Paid"
+        (c) => isPhoneOrOtpProvider(c) && c.paymentStatus === "Paid"
       ).length,
     [state.registeredAccounts]
   );
@@ -244,11 +306,18 @@ export function AccountsMgmtTab() {
     );
   }, [state.applications, state.locker, state.registeredAccounts]);
 
-  // Split all genuine registered customers cleanly into Google vs Phone / OTP (zero records dropped)
-  const isGoogleAccount = (cust: RegisteredCustomerCredential): boolean =>
-    cust.account.provider === "google" ||
-    cust.authProvider === "google" ||
-    cust.account.id.startsWith("USR-G-");
+  // Split ALL genuine registered customers cleanly into Google vs Phone / OTP (zero records dropped)
+  const isGoogleAccount = (cust: RegisteredCustomerCredential): boolean => {
+    const up = String(cust.account.provider ?? "").trim().toLowerCase();
+    const ap = String(cust.authProvider ?? "").trim().toLowerCase();
+    return (
+      up === "google" ||
+      ap === "google" ||
+      up === "google_oauth" ||
+      ap === "google_oauth" ||
+      String(cust.account.id ?? "").startsWith("USR-G-")
+    );
+  };
 
   const allGoogleCustomers = useMemo(
     () => state.registeredAccounts.filter(isGoogleAccount),
@@ -361,7 +430,7 @@ export function AccountsMgmtTab() {
     setPhonePage(1);
     setNowMs(Date.now());
     refreshDirectory();
-    void fetchServerLogins().finally(() => {
+    void fetchServerLogins(true).finally(() => {
       window.setTimeout(() => setRefreshing(false), 350);
     });
   };
@@ -674,7 +743,7 @@ export function AccountsMgmtTab() {
                   </span>
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/12 px-3 py-1 text-[11px] font-bold text-emerald-600 dark:text-emerald-300">
                     <MessageCircle className="h-3.5 w-3.5" />
-                    {whatsappPaidCount} WhatsApp OTP + Paid (App {META_APP_ID})
+                    {whatsappOtpCount} Phone / OTP · {whatsappPaidCount} Paid (App {META_APP_ID})
                   </span>
                 </div>
                 <p className="mt-0.5 text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
@@ -1305,10 +1374,10 @@ function CustomerSplitCard({
           ) : (
             <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-bold text-emerald-600 dark:text-emerald-300">
               <Phone className="h-2.5 w-2.5" />
-              Phone
+              {getPhoneColumnBadgeLabel(cust)}
             </span>
           )}
-          {cust.isOnline ? (
+          {deriveIsCustomerOnline(cust) ? (
             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-bold text-emerald-500">
               <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
               Active

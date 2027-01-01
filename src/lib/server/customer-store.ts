@@ -2,9 +2,84 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type {
   CustomerActivityLogEntry,
+  CustomerAuthProvider,
   GenderOption,
   ServerCustomerLoginRecord,
 } from "@/lib/types";
+
+export function normalizeCustomerAuthProvider(
+  raw?: string | null,
+  hasPhone = false
+): CustomerAuthProvider {
+  const clean = String(raw ?? "")
+    .trim()
+    .toLowerCase();
+  if (clean === "google" || clean === "google_oauth") return "google";
+  if (clean === "whatsapp_otp" || clean === "whatsapp") return "whatsapp_otp";
+  if (clean === "phone_otp" || clean === "phone" || clean === "mobile") return "phone";
+  if (clean === "sms" || clean === "sms_otp") return "sms";
+  if (clean === "otp") return "otp";
+  if (clean === "biometric" || clean === "face" || clean === "webauthn") return "biometric";
+  if (clean === "credentials" || clean === "email" || clean === "mail" || clean === "password") {
+    return "credentials";
+  }
+  return hasPhone ? "phone" : "credentials";
+}
+
+export function isPhoneOtpProvider(provider?: string | null): boolean {
+  const clean = String(provider ?? "").trim().toLowerCase();
+  return (
+    clean === "whatsapp_otp" ||
+    clean === "whatsapp" ||
+    clean === "phone" ||
+    clean === "phone_otp" ||
+    clean === "otp" ||
+    clean === "sms" ||
+    clean === "sms_otp"
+  );
+}
+
+export function isGoogleCustomerRecord(rec: {
+  id?: string;
+  authProvider?: string | null;
+}): boolean {
+  const clean = String(rec.authProvider ?? "").trim().toLowerCase();
+  if (clean === "google" || clean === "google_oauth") return true;
+  return String(rec.id ?? "").startsWith("USR-G-");
+}
+
+function toMs(iso?: string | null): number {
+  if (!iso) return 0;
+  const t = new Date(iso).getTime();
+  return Number.isFinite(t) ? t : 0;
+}
+
+export function deriveCustomerIsOnline(rec: {
+  isOnline?: boolean;
+  lastLoginAt?: string | null;
+  lastLogoutAt?: string | null;
+  activityLogs?: CustomerActivityLogEntry[];
+}): boolean {
+  const loginMs = toMs(rec.lastLoginAt);
+  const logoutMs = toMs(rec.lastLogoutAt);
+  const latestLog = (rec.activityLogs ?? []).reduce<CustomerActivityLogEntry | null>(
+    (best, cur) => {
+      if (!cur?.timestamp) return best;
+      if (!best) return cur;
+      return toMs(cur.timestamp) >= toMs(best.timestamp) ? cur : best;
+    },
+    null
+  );
+  const logMs = toMs(latestLog?.timestamp);
+
+  if (logMs > 0 && logMs >= Math.max(loginMs, logoutMs)) {
+    return latestLog?.event === "login";
+  }
+  if (loginMs > 0 || logoutMs > 0) {
+    return loginMs >= logoutMs;
+  }
+  return Boolean(rec.isOnline);
+}
 
 const MAX_ACTIVITY_LOGS = 100;
 
@@ -152,23 +227,42 @@ function mergeRecords(
     );
     const newer = rTime >= eTime ? r : existing;
     const older = rTime >= eTime ? existing : r;
-    map.set(key, {
+    const mergedPhone = normalizePhone10(newer.phone) || normalizePhone10(older.phone);
+    const mergedLogs = mergeActivityLogs(newer.activityLogs, older.activityLogs);
+    const mergedLoginAt =
+      toMs(newer.lastLoginAt) >= toMs(older.lastLoginAt) ? newer.lastLoginAt : older.lastLoginAt;
+    const mergedLogoutAt =
+      toMs(newer.lastLogoutAt) >= toMs(older.lastLogoutAt)
+        ? newer.lastLogoutAt ?? null
+        : older.lastLogoutAt ?? null;
+    const mergedProvider = normalizeCustomerAuthProvider(
+      newer.authProvider || older.authProvider,
+      mergedPhone.length === 10
+    );
+    const mergedRecord: ServerCustomerLoginRecord = {
       ...older,
       ...newer,
-      phone: normalizePhone10(newer.phone) || normalizePhone10(older.phone),
+      phone: mergedPhone,
       email:
         newer.email && !newer.email.endsWith("@whatsapp.msnportal.local")
           ? newer.email.trim().toLowerCase()
           : (older.email || newer.email || "").trim().toLowerCase(),
       avatarUrl: newer.avatarUrl || older.avatarUrl,
-      phoneVerified: Boolean(newer.phoneVerified || older.phoneVerified),
+      authProvider: mergedProvider,
+      phoneVerified: Boolean(
+        newer.phoneVerified || older.phoneVerified || isPhoneOtpProvider(mergedProvider)
+      ),
       totalLogins: Math.max(newer.totalLogins ?? 0, older.totalLogins ?? 0),
       totalLogouts: Math.max(newer.totalLogouts ?? 0, older.totalLogouts ?? 0),
       paymentStatus:
         newer.paymentStatus === "Paid" || older.paymentStatus === "Paid" ? "Paid" : "Unpaid",
       paidAmountInr: Math.max(newer.paidAmountInr ?? 0, older.paidAmountInr ?? 0),
-      activityLogs: mergeActivityLogs(newer.activityLogs, older.activityLogs),
-    });
+      lastLoginAt: mergedLoginAt,
+      lastLogoutAt: mergedLogoutAt,
+      activityLogs: mergedLogs,
+    };
+    mergedRecord.isOnline = deriveCustomerIsOnline(mergedRecord);
+    map.set(key, mergedRecord);
   }
   return Array.from(map.values()).sort(
     (a, b) => new Date(b.lastLoginAt || b.createdAt).getTime() - new Date(a.lastLoginAt || a.createdAt).getTime()
@@ -299,7 +393,7 @@ export interface UpsertCustomerLoginInput {
   email?: string;
   gender?: GenderOption;
   avatarUrl?: string;
-  authProvider?: "whatsapp_otp" | "google" | "credentials" | "biometric";
+  authProvider?: CustomerAuthProvider | string;
   metaAppId?: string;
   phoneVerified?: boolean;
   phoneVerifiedAt?: string;
@@ -366,7 +460,10 @@ function applyUpsert(
 
   const paidNow = input.paymentStatus === "Paid" || Boolean(input.transactionId);
   const shouldIncrement = input.incrementLoginCount !== false;
-  const resolvedProvider = input.authProvider ?? existing?.authProvider ?? "whatsapp_otp";
+  const resolvedProvider = normalizeCustomerAuthProvider(
+    input.authProvider ?? existing?.authProvider,
+    resolvedPhone.length === 10
+  );
   const priorLogs = existing?.activityLogs ?? [];
   const nextActivityLogs =
     shouldIncrement || priorLogs.length === 0
@@ -375,6 +472,8 @@ function applyUpsert(
           priorLogs
         )
       : priorLogs;
+
+  const isPhoneOtp = isPhoneOtpProvider(resolvedProvider);
 
   const record: ServerCustomerLoginRecord = {
     id: resolvedId,
@@ -385,8 +484,9 @@ function applyUpsert(
     avatarUrl: input.avatarUrl?.trim() || existing?.avatarUrl,
     authProvider: resolvedProvider,
     metaAppId: input.metaAppId ?? existing?.metaAppId ?? process.env.META_APP_ID ?? "4688906214719786",
-    phoneVerified: Boolean(input.phoneVerified ?? existing?.phoneVerified ?? (resolvedProvider === "whatsapp_otp")),
-    phoneVerifiedAt: input.phoneVerifiedAt ?? existing?.phoneVerifiedAt ?? (input.phoneVerified ? now : ""),
+    phoneVerified: Boolean(input.phoneVerified ?? existing?.phoneVerified ?? isPhoneOtp),
+    phoneVerifiedAt:
+      input.phoneVerifiedAt ?? existing?.phoneVerifiedAt ?? (input.phoneVerified || isPhoneOtp ? now : ""),
     paymentStatus: paidNow || existing?.paymentStatus === "Paid" ? "Paid" : "Unpaid",
     paidAmountInr: input.amountInr ?? existing?.paidAmountInr ?? 0,
     paymentMethod: input.paymentMethod ?? existing?.paymentMethod ?? "UPI QR",
@@ -405,6 +505,9 @@ function applyUpsert(
     lastLogoutAt: existing?.lastLogoutAt ?? null,
     activityLogs: nextActivityLogs,
   };
+  if (input.isOnline === undefined) {
+    record.isOnline = deriveCustomerIsOnline(record);
+  }
 
   if (isSyntheticOrMockCustomer(record)) {
     return { record, nextStore: store };
