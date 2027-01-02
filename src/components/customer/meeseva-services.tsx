@@ -53,27 +53,34 @@ export const MEESEVA_ICON_BG: Record<string, string> = {
 
 export function MeesevaVectorIcon({ id }: { id: string }) {
   switch (id) {
-    // Blue shield
+    // Blue police shield badge (Police Verification)
     case "ms-police-verification":
-    case "ms-caste-cert":
       return (
         <svg viewBox="0 0 28 28" className="h-6 w-6" fill="none" aria-hidden="true">
           <path
             d="M14 3.5L5.5 7v6.6c0 5.3 3.6 9.8 8.5 11 4.9-1.2 8.5-5.7 8.5-11V7L14 3.5z"
-            fill="#3B82F6"
+            fill="#2563EB"
           />
           <path
             d="M14 6.2L8 8.7v4.9c0 3.9 2.5 7.4 6 8.4 3.5-1 6-4.5 6-8.4V8.7L14 6.2z"
             fill="#60A5FA"
-            fillOpacity="0.45"
+            fillOpacity="0.4"
           />
           <path
-            d="M10.8 14.1l2.2 2.2 4.4-4.6"
-            stroke="#FFFFFF"
-            strokeWidth="2.1"
-            strokeLinecap="round"
-            strokeLinejoin="round"
+            d="M14 9.5l1.3 2.7 3 .4-2.2 2.1.5 3-2.6-1.4-2.6 1.4.5-3-2.2-2.1 3-.4L14 9.5z"
+            fill="#FDE047"
           />
+        </svg>
+      );
+    // Distinct Community / Caste Certificate Icon
+    case "ms-caste-cert":
+      return (
+        <svg viewBox="0 0 28 28" className="h-6 w-6" fill="none" aria-hidden="true">
+          <rect x="4" y="4" width="20" height="20" rx="4" fill="#3B82F6" fillOpacity="0.18" stroke="#3B82F6" strokeWidth="1.4" />
+          <circle cx="11" cy="11.5" r="2.6" fill="#2563EB" />
+          <path d="M6.8 19.2c.4-2.6 2.2-4 4.2-4s3.8 1.4 4.2 4" fill="#3B82F6" />
+          <circle cx="18.2" cy="12" r="2" fill="#60A5FA" />
+          <path d="M15.8 18.8c.3-1.8 1.4-2.9 2.7-2.9 1.3 0 2.3 1.1 2.7 2.9" fill="#60A5FA" />
         </svg>
       );
     // Purple-gray ballot / card box
@@ -100,9 +107,8 @@ export function MeesevaVectorIcon({ id }: { id: string }) {
           <path d="M5.3 23.2l1.8-.5-1.3-1.3-.5 1.8z" fill="#7C2D12" />
         </svg>
       );
-    // Soft purple-gray dove
+    // Soft purple-gray dove (Death Certificate)
     case "ms-death-cert":
-    case "ms-na-death":
       return (
         <svg viewBox="0 0 28 28" className="h-6 w-6" fill="none" aria-hidden="true">
           <path
@@ -117,9 +123,19 @@ export function MeesevaVectorIcon({ id }: { id: string }) {
           <circle cx="19.3" cy="9.9" r="0.9" fill="#FFFFFF" />
         </svg>
       );
-    // Yellow/peach baby face
+    // Distinct Non-Availability Death Record Search Icon
+    case "ms-na-death":
+      return (
+        <svg viewBox="0 0 28 28" className="h-6 w-6" fill="none" aria-hidden="true">
+          <rect x="4.5" y="4" width="14" height="19" rx="2.2" fill="#A78BFA" fillOpacity="0.22" stroke="#8B5CF6" strokeWidth="1.4" />
+          <path d="M8 9h7M8 12.5h5M8 16h3.5" stroke="#7C3AED" strokeWidth="1.5" strokeLinecap="round" />
+          <circle cx="19" cy="18.5" r="4.2" fill="#FFFFFF" stroke="#6D28D9" strokeWidth="1.6" />
+          <path d="M22 21.5l2.5 2.5" stroke="#6D28D9" strokeWidth="1.8" strokeLinecap="round" />
+          <path d="M17.5 18.5h3" stroke="#EF4444" strokeWidth="1.5" strokeLinecap="round" />
+        </svg>
+      );
+    // Yellow/peach baby face (Birth Certificate)
     case "ms-birth-cert":
-    case "ms-na-birth":
       return (
         <svg viewBox="0 0 28 28" className="h-6 w-6" fill="none" aria-hidden="true">
           <circle cx="5.8" cy="14.5" r="2.2" fill="#FDBA74" />
@@ -131,6 +147,17 @@ export function MeesevaVectorIcon({ id }: { id: string }) {
           <circle cx="9.2" cy="16.2" r="1.4" fill="#FCA5A5" fillOpacity="0.55" />
           <circle cx="18.8" cy="16.2" r="1.4" fill="#FCA5A5" fillOpacity="0.55" />
           <path d="M11.6 17.6c1.1 1.4 3.7 1.4 4.8 0" stroke="#B45309" strokeWidth="1.5" strokeLinecap="round" />
+        </svg>
+      );
+    // Distinct Non-Availability Birth Record Search Icon
+    case "ms-na-birth":
+      return (
+        <svg viewBox="0 0 28 28" className="h-6 w-6" fill="none" aria-hidden="true">
+          <rect x="4.5" y="4" width="14" height="19" rx="2.2" fill="#FBBF24" fillOpacity="0.22" stroke="#D97706" strokeWidth="1.4" />
+          <path d="M8 9h7M8 12.5h5M8 16h3.5" stroke="#B45309" strokeWidth="1.5" strokeLinecap="round" />
+          <circle cx="19" cy="18.5" r="4.2" fill="#FEF9C3" stroke="#CA8A04" strokeWidth="1.6" />
+          <path d="M22 21.5l2.5 2.5" stroke="#B45309" strokeWidth="1.8" strokeLinecap="round" />
+          <path d="M19 16.9v2M19 20.5h.01" stroke="#CA8A04" strokeWidth="1.6" strokeLinecap="round" />
         </svg>
       );
     // Yellow/gold folder
@@ -157,9 +184,8 @@ export function MeesevaVectorIcon({ id }: { id: string }) {
           <circle cx="20.6" cy="14" r="1" fill="#DCFCE7" />
         </svg>
       );
-    // Tan/brown scroll document
+    // Tan/brown scroll document (NCL Certificate)
     case "ms-ncl-cert":
-    case "ms-nativity-cert":
       return (
         <svg viewBox="0 0 28 28" className="h-6 w-6" fill="none" aria-hidden="true">
           <path
@@ -169,6 +195,20 @@ export function MeesevaVectorIcon({ id }: { id: string }) {
           <rect x="7.5" y="4.5" width="13.5" height="3.2" rx="1.6" fill="#A17247" />
           <rect x="5" y="20.3" width="15" height="3.2" rx="1.6" fill="#A17247" />
           <path d="M9.6 11h8.8M9.6 14h8.8M9.6 17h5.8" stroke="#6B4226" strokeWidth="1.5" strokeLinecap="round" />
+        </svg>
+      );
+    // Distinct Nativity / Residence Map Pin Home Icon
+    case "ms-nativity-cert":
+      return (
+        <svg viewBox="0 0 28 28" className="h-6 w-6" fill="none" aria-hidden="true">
+          <path
+            d="M14 3.5c-4.4 0-8 3.4-8 7.6 0 5.4 8 13.4 8 13.4s8-8 8-13.4c0-4.2-3.6-7.6-8-7.6z"
+            fill="#0D9488"
+          />
+          <path
+            d="M14 7.6l-4.2 3.3V15h2.6v-2.8h3.2V15h2.6v-4.1L14 7.6z"
+            fill="#CCFBF1"
+          />
         </svg>
       );
     // Yellow star
@@ -302,10 +342,13 @@ export function MeesevaServices({
               title={service.title}
               className="category-card group flex w-full items-center gap-4 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
             >
-              {/* Left: Soft-tinted square icon container */}
+              {/* Left: Frosted rounded thumbnail container with crisp border for dark/light clarity */}
               <div
-                className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[14px]"
-                style={{ background: iconBg }}
+                className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[14px] border shadow-xs backdrop-blur-xs transition-transform duration-150 group-hover:scale-[1.03] sm:h-[52px] sm:w-[52px]"
+                style={{
+                  background: iconBg,
+                  borderColor: "rgba(148, 163, 184, 0.25)",
+                }}
               >
                 <MeesevaVectorIcon id={service.id} />
               </div>

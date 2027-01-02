@@ -50,6 +50,11 @@ import { usePortal } from "@/lib/portal-store";
 import type { DocumentCategoryDef, LockerEntry } from "@/lib/types";
 import { DocumentPreviewModal } from "../modals/document-preview-modal";
 import { ModalShell } from "../modals/modal-shell";
+import {
+  PortalThumbnail,
+  getDocumentCategoryThumbnailSpec,
+  getDocumentThumbnailSpec,
+} from "../shared/portal-thumbnail";
 
 const LOCKER_CATEGORY_ICON_COLORS: Record<string, string> = {
   identity: "text-blue-500",
@@ -783,9 +788,12 @@ export function DocumentLocker({ searchQuery = "" }: { searchQuery?: string }) {
             style={{ borderBottom: "1px solid var(--locker-divider)" }}
           >
             <div className="flex min-w-0 items-center gap-4">
-              <div className="locker-header-icon flex shrink-0 items-center justify-center">
-                <DynamicIcon name={cat.iconName} className="h-6 w-6" />
-              </div>
+              <PortalThumbnail
+                asset={getDocumentCategoryThumbnailSpec(cat.id)}
+                alt={cat.name}
+                size="lg"
+                showBadge={false}
+              />
               <div className="min-w-0">
                 <h2 className="line-clamp-1 text-xl font-bold text-[var(--text-primary)] sm:text-2xl">
                   {cat.name}
@@ -815,11 +823,18 @@ export function DocumentLocker({ searchQuery = "" }: { searchQuery?: string }) {
                 >
                   {/* Top + Middle */}
                   <div className="flex flex-1 flex-col">
-                    <div className="flex items-start justify-between gap-2">
-                      <h3 className="text-base font-semibold leading-snug text-[var(--text-primary)]">
-                        {doc.label}
-                      </h3>
-                      <div className="flex shrink-0 items-center gap-1">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex min-w-0 items-start gap-3">
+                        <PortalThumbnail
+                          asset={getDocumentThumbnailSpec(doc.id)}
+                          alt={doc.label}
+                          size="sm"
+                        />
+                        <h3 className="line-clamp-2 pt-0.5 text-[15px] font-semibold leading-snug text-[var(--text-primary)]">
+                          {doc.label}
+                        </h3>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1 pt-0.5">
                         {isScanning ? (
                           <span className="inline-flex items-center gap-1 rounded-full border border-sky-500/35 bg-sky-500/10 px-2.5 py-0.5 text-[11px] font-bold text-sky-600 dark:text-sky-300">
                             <Loader2 className="h-3 w-3 animate-spin" />
@@ -1086,7 +1101,6 @@ export function DocumentLocker({ searchQuery = "" }: { searchQuery?: string }) {
           {visibleCategories.map((cat) => {
             const savedCount = cat.documents.filter((d) => Boolean(activeLocker[d.id])).length;
             const totalCount = cat.documents.length;
-            const iconColor = LOCKER_CATEGORY_ICON_COLORS[cat.id] ?? "text-sky-500";
 
             return (
               <button
@@ -1098,9 +1112,12 @@ export function DocumentLocker({ searchQuery = "" }: { searchQuery?: string }) {
                 }}
                 className="category-card group flex w-full items-center gap-3.5 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
               >
-                <div className="category-icon-box flex shrink-0 items-center justify-center">
-                  <DynamicIcon name={cat.iconName} className={`h-6 w-6 ${iconColor}`} />
-                </div>
+                <PortalThumbnail
+                  asset={getDocumentCategoryThumbnailSpec(cat.id)}
+                  alt={cat.name}
+                  size="md"
+                  showBadge={false}
+                />
 
                 <div className="min-w-0 flex-1">
                   <h3 className="line-clamp-1 text-[15px] font-bold leading-snug text-[var(--text-primary)] sm:text-base">

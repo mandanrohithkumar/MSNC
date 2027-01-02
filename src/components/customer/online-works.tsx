@@ -2,10 +2,14 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
-import { DynamicIcon } from "@/lib/icon-map";
 import { usePortal } from "@/lib/portal-store";
 import { ONLINE_CATEGORIES, type OnlineCategoryMeta } from "@/lib/services-catalog";
 import type { ServiceItem } from "@/lib/types";
+import {
+  PortalThumbnail,
+  getOnlineCategoryThumbnailSpec,
+  getOnlineServiceThumbnailSpec,
+} from "../shared/portal-thumbnail";
 
 interface OnlineWorksProps {
   services: ServiceItem[];
@@ -109,7 +113,7 @@ export function OnlineWorks({
 
   // Dedicated In-Page Category Detail View
   if (selectedCat && activeCategoryItems.length > 0) {
-    const iconColor = CATEGORY_ICON_COLORS[selectedCat.id] ?? "text-sky-500";
+    const categoryThumb = getOnlineCategoryThumbnailSpec(selectedCat.id);
     return (
       <section className="space-y-8 animate-fade-up">
         {/* Header Section: Back pill vertically aligned with centered heading */}
@@ -125,9 +129,7 @@ export function OnlineWorks({
 
           <div className="mx-auto w-full max-w-2xl text-center">
             <div className="inline-flex items-center justify-center gap-3.5">
-              <span className="category-icon-box inline-flex shrink-0 items-center justify-center">
-                <DynamicIcon name={selectedCat.iconName} className={`h-6 w-6 ${iconColor}`} />
-              </span>
+              <PortalThumbnail asset={categoryThumb} alt={selectedCat.name} size="lg" showBadge={false} />
               <h2 className="text-3xl font-extrabold leading-tight tracking-tight text-[var(--text-primary)] sm:text-[38px]">
                 {selectedCat.name}
               </h2>
@@ -145,12 +147,14 @@ export function OnlineWorks({
               key={svc.id}
               type="button"
               onClick={() => onApply(svc)}
-              className="category-card group flex w-full items-center gap-4 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+              className="category-card group flex w-full items-center gap-3.5 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
             >
-              {/* Left: 48x48 rounded-[14px] icon badge */}
-              <div className="category-icon-box flex shrink-0 items-center justify-center">
-                <DynamicIcon name={svc.iconName} className={`h-6 w-6 ${iconColor}`} />
-              </div>
+              {/* Left: Unique per-service frosted rounded thumbnail */}
+              <PortalThumbnail
+                asset={getOnlineServiceThumbnailSpec(svc.id, selectedCat.id)}
+                alt={svc.title}
+                size="md"
+              />
 
               {/* Middle: Bold readable title + up to 2-line muted description */}
               <div className="min-w-0 flex-1">
@@ -197,7 +201,6 @@ export function OnlineWorks({
       {/* Responsive 3-column Category Card Grid */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-5 lg:grid-cols-3">
         {grouped.map(({ cat, items }) => {
-          const iconColor = CATEGORY_ICON_COLORS[cat.id] ?? "text-sky-500";
           const countLabel = items.length === 1 ? "1 Service" : `${items.length} Services`;
           return (
             <button
@@ -207,12 +210,15 @@ export function OnlineWorks({
                 setSelectedCat(cat);
                 window.scrollTo({ top: 0, behavior: "smooth" });
               }}
-              className="category-card group flex w-full items-center gap-4 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+              className="category-card group flex w-full items-center gap-3.5 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
             >
-              {/* Left: 48x48 rounded-[14px] icon box */}
-              <div className="category-icon-box flex shrink-0 items-center justify-center">
-                <DynamicIcon name={cat.iconName} className={`h-6 w-6 ${iconColor}`} />
-              </div>
+              {/* Left: Unique frosted glass category thumbnail */}
+              <PortalThumbnail
+                asset={getOnlineCategoryThumbnailSpec(cat.id)}
+                alt={cat.name}
+                size="md"
+                showBadge={false}
+              />
 
               {/* Middle: Bold readable title + count-only subtitle */}
               <div className="min-w-0 flex-1">
