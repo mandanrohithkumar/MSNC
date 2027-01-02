@@ -110,9 +110,20 @@ export function CustomerDashboard({
       const nextTab = SWIPE_TABS[idx];
       if (nextTab && nextTab !== activeTab) {
         onSelectTab(nextTab);
+        if (window.scrollY > 40) {
+          window.scrollTo({ top: 0, behavior: "auto" });
+        }
       }
     });
   };
+
+  // Reset scroll to top when switching between MeeSeva, Online Services, and Documents on mobile
+  useEffect(() => {
+    if (!isMobileViewport || activeTab === "history") return;
+    if (window.scrollY > 40) {
+      window.scrollTo({ top: 0, behavior: "auto" });
+    }
+  }, [activeTab, isMobileViewport]);
 
   useEffect(() => {
     return () => {
@@ -206,7 +217,10 @@ export function CustomerDashboard({
           aria-label="Swipe between MeeSeva, Online Works, and Documents"
         >
           {/* Slide 1: MeeSeva Services */}
-          <div className="mobile-home-swipe-slide space-y-6">
+          <div
+            data-active={activeTab === "meeseva" ? "true" : "false"}
+            className="mobile-home-swipe-slide space-y-6"
+          >
             {!viewingOnlineCategory && (
               <MeesevaServices
                 services={meesevaFiltered}
@@ -226,7 +240,10 @@ export function CustomerDashboard({
           </div>
 
           {/* Slide 2: Online Services */}
-          <div className="mobile-home-swipe-slide space-y-6">
+          <div
+            data-active={activeTab === "online" ? "true" : "false"}
+            className="mobile-home-swipe-slide space-y-6"
+          >
             <OnlineWorks
               services={onlineFiltered}
               searchQuery={searchQuery}
@@ -244,7 +261,10 @@ export function CustomerDashboard({
           </div>
 
           {/* Slide 3: Documents */}
-          <div className="mobile-home-swipe-slide">
+          <div
+            data-active={activeTab === "locker" ? "true" : "false"}
+            className="mobile-home-swipe-slide"
+          >
             <DocumentLocker searchQuery={searchQuery} />
           </div>
         </div>
