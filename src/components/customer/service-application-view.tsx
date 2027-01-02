@@ -6,6 +6,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Building2,
+  Camera,
   Check,
   CheckCircle2,
   Compass,
@@ -44,7 +45,9 @@ import {
   type SlotDocMapping,
 } from "@/lib/doc-slot-mapping";
 import {
+  PASSPORT_PHOTO_DOC_ID,
   STRICT_DOC_ACCEPT_ATTR,
+  isPassportPhotoDocId,
   validateAndUploadDocument,
 } from "@/lib/validated-document-upload";
 import { MAX_INLINE_DATA_URL_BYTES } from "@/lib/file-storage";
@@ -644,6 +647,7 @@ export function ServiceApplicationView({
   // Documents & extra service fields
   const [attachedDocs, setAttachedDocs] = useState<Record<string, UploadedFileRef>>({});
   const [validatingSlotKey, setValidatingSlotKey] = useState<string | null>(null);
+  const [validatingPreviewBySlot, setValidatingPreviewBySlot] = useState<Record<string, string>>({});
   const [submitAttempted, setSubmitAttempted] = useState(false);
   const [selectedDocTypeBySlot, setSelectedDocTypeBySlot] = useState<Record<string, string>>({});
   const [slotErrors, setSlotErrors] = useState<
@@ -1488,6 +1492,18 @@ export function ServiceApplicationView({
     });
 
     setValidatingSlotKey(slot.key);
+    let tempPreviewUrl: string | null = null;
+    if (
+      (file.type || "").startsWith("image/") ||
+      /\.(jpe?g|png|webp|heic|heif)$/i.test(file.name)
+    ) {
+      try {
+        tempPreviewUrl = URL.createObjectURL(file);
+        setValidatingPreviewBySlot((prev) => ({ ...prev, [slot.key]: tempPreviewUrl! }));
+      } catch {
+        tempPreviewUrl = null;
+      }
+    }
     try {
       const outcome = await validateAndUploadDocument({
         file,
@@ -1517,10 +1533,30 @@ export function ServiceApplicationView({
       }
 
       dismissedPrefillsRef.current.delete(slot.key);
-      setAttachedDocs((prev) => ({
-        ...prev,
-        [slot.key]: outcome.ref,
-      }));
+      // Clear any previous rejection error & stale form-level document error immediately
+      setSlotErrors((prev) => {
+        if (!prev[slot.key]) return prev;
+        const next = { ...prev };
+        delete next[slot.key];
+        return next;
+      });
+      setAttachedDocs((prev) => {
+        const next = { ...prev, [slot.key]: outcome.ref };
+        // Clear top-level required-doc banner if all required slots are now satisfied
+        const stillMissing = docSlots.some((s) => {
+          if (!s.required) return false;
+          const a = next[s.key];
+          if (!a) return true;
+          const m = slotMappings[s.key];
+          return Boolean(m && !a.verified);
+        });
+        if (!stillMissing) {
+          setError((cur) =>
+            cur.includes("Please upload and verify all required documents") ? "" : cur
+          );
+        }
+        return next;
+      });
       if (outcome.syncedToVault && targetDocDef) {
         pushToast(
           "Verified & Synced to Vault",
@@ -1538,6 +1574,15 @@ export function ServiceApplicationView({
       }
     } finally {
       setValidatingSlotKey(null);
+      if (tempPreviewUrl) {
+        URL.revokeObjectURL(tempPreviewUrl);
+      }
+      setValidatingPreviewBySlot((prev) => {
+        if (!prev[slot.key]) return prev;
+        const next = { ...prev };
+        delete next[slot.key];
+        return next;
+      });
     }
   };
 
@@ -3475,6 +3520,10 @@ export function ServiceApplicationView({
                 ? getDocumentTypeById(activeDocTypeId) ?? mapping.primaryDocType
                 : null;
 
+              const isPassportPhotoSlot =
+                isPassportPhotoDocId(activeDocTypeDef?.id) ||
+                activeDocTypeId === PASSPORT_PHOTO_DOC_ID;
+              const scanningPreview = validatingPreviewBySlot[slot.key];
               const isMissingRequired =
                 submitAttempted &&
                 slot.required &&
@@ -3590,11 +3639,19 @@ export function ServiceApplicationView({
                       }`}
                     >
                       <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                        <FileCheck2
-                          className={`h-4 w-4 shrink-0 ${
-                            isUnverifiedMapped ? "text-amber-500" : "text-emerald-500"
-                          }`}
-                        />
+                        {isPassportPhotoSlot && attached.dataUrl ? (
+                          <img
+                            src={attached.dataUrl}
+                            alt={slot.label}
+                            className="h-11 w-11 shrink-0 rounded-lg border border-emerald-500/40 object-cover shadow-xs"
+                          />
+                        ) : (
+                          <FileCheck2
+                            className={`h-4 w-4 shrink-0 ${
+                              isUnverifiedMapped ? "text-amber-500" : "text-emerald-500"
+                            }`}
+                          />
+                        )}
                         <div className="min-w-0">
                           <p className="truncate text-xs font-semibold text-[var(--text-primary)]">
                             {attached.fileName}
@@ -3693,33 +3750,102 @@ export function ServiceApplicationView({
                       }
                     >
                       <label
-                        className={`min-w-[140px] flex-1 ${
+                        className={`flex min-w-[140px] flex-1 items-center gap-2.5 ${
                           isValidating ? "pointer-events-none" : "cursor-pointer"
                         }`}
                       >
-                        <span className="block text-xs font-semibold text-[var(--text-secondary)]">
-                          {isValidating
-                            ? `Scanning ${activeDocTypeDef?.label ?? slot.label}...`
-                            : "Click or Drop to Attach..."}
-                        </span>
-                        <span className="block text-[11px] text-[var(--text-muted)]">
-                          {activeDocTypeDef
-                            ? `Strict AI check (${activeDocTypeDef.label}) · PDF, JPG, PNG (Max 5 MB)`
-                            : "PDF, JPG, PNG (Max 5 MB)"}
+                        {isValidating && scanningPreview && (
+                          <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-lg border border-sky-500/40 shadow-xs">
+                            <img
+                              src={scanningPreview}
+                              alt="Captured preview"
+                              className="h-full w-full object-cover"
+                            />
+                            <span className="absolute inset-0 flex items-center justify-center bg-slate-900/35">
+                              <Loader2 className="h-4 w-4 animate-spin text-white" />
+                            </span>
+                          </div>
+                        )}
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-xs font-semibold text-[var(--text-secondary)]">
+                            {isValidating
+                              ? `Verifying ${activeDocTypeDef?.label ?? slot.label}...`
+                              : isPassportPhotoSlot
+                                ? "Take a clear photo or upload portrait..."
+                                : "Click or Drop to Attach..."}
+                          </span>
+                          <span className="block text-[11px] text-[var(--text-muted)]">
+                            {isPassportPhotoSlot
+                              ? "White, off-white, grey or blue background · Auto-compressed"
+                              : activeDocTypeDef
+                                ? `Strict AI check (${activeDocTypeDef.label}) · PDF, JPG, PNG (Max 5 MB)`
+                                : "PDF, JPG, PNG (Max 5 MB)"}
+                          </span>
                         </span>
                         <input
                           type="file"
                           disabled={isValidating || Boolean(validatingSlotKey)}
-                          accept={STRICT_DOC_ACCEPT_ATTR}
+                          accept={isPassportPhotoSlot ? "image/*" : STRICT_DOC_ACCEPT_ATTR}
                           className="hidden"
                           onChange={(e) => {
-                            void handleAttachFile(slot, e.target.files?.[0]);
+                            const f = e.target.files?.[0];
+                            if (f) void handleAttachFile(slot, f);
                             e.target.value = "";
                           }}
                         />
                       </label>
 
-                      <div className="flex shrink-0 items-center gap-2">
+                      <div className="flex shrink-0 flex-wrap items-center gap-2">
+                        {isPassportPhotoSlot && (
+                          <>
+                            <label
+                              className={`inline-flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/12 px-2.5 py-1.5 text-xs font-bold text-sky-600 transition hover:bg-sky-500/20 dark:text-sky-300 ${
+                                isValidating || Boolean(validatingSlotKey)
+                                  ? "pointer-events-none opacity-65"
+                                  : "cursor-pointer"
+                              }`}
+                            >
+                              <Camera className="h-3.5 w-3.5" />
+                              Take Photo
+                              <input
+                                type="file"
+                                accept="image/*"
+                                capture="user"
+                                disabled={isValidating || Boolean(validatingSlotKey)}
+                                className="hidden"
+                                onChange={(e) => {
+                                  const f = e.target.files?.[0];
+                                  if (f) void handleAttachFile(slot, f);
+                                  e.target.value = "";
+                                }}
+                              />
+                            </label>
+                            <label
+                              title="Use rear camera to photograph a printed passport photo"
+                              className={`inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/35 bg-indigo-500/10 px-2.5 py-1.5 text-xs font-bold text-indigo-600 transition hover:bg-indigo-500/20 dark:text-indigo-300 ${
+                                isValidating || Boolean(validatingSlotKey)
+                                  ? "pointer-events-none opacity-65"
+                                  : "cursor-pointer"
+                              }`}
+                            >
+                              <Camera className="h-3.5 w-3.5" />
+                              Rear Cam
+                              <input
+                                type="file"
+                                accept="image/*"
+                                capture="environment"
+                                disabled={isValidating || Boolean(validatingSlotKey)}
+                                className="hidden"
+                                onChange={(e) => {
+                                  const f = e.target.files?.[0];
+                                  if (f) void handleAttachFile(slot, f);
+                                  e.target.value = "";
+                                }}
+                              />
+                            </label>
+                          </>
+                        )}
+
                         <button
                           type="button"
                           disabled={isValidating}
@@ -3756,10 +3882,11 @@ export function ServiceApplicationView({
                           <input
                             type="file"
                             disabled={isValidating || Boolean(validatingSlotKey)}
-                            accept={STRICT_DOC_ACCEPT_ATTR}
+                            accept={isPassportPhotoSlot ? "image/*" : STRICT_DOC_ACCEPT_ATTR}
                             className="hidden"
                             onChange={(e) => {
-                              void handleAttachFile(slot, e.target.files?.[0]);
+                              const f = e.target.files?.[0];
+                              if (f) void handleAttachFile(slot, f);
                               e.target.value = "";
                             }}
                           />

@@ -166,18 +166,32 @@ export async function POST(request: Request) {
   const model = (process.env.GEMINI_MODEL ?? "gemini-3.5-flash-lite").trim() || "gemini-3.5-flash-lite";
   const base64Data = Buffer.from(bytes).toString("base64");
 
-  const systemPrompt = [
-    "You are a strict Indian Government & KYC Document Verification AI executing a ZERO CROSS-UPLOAD policy.",
-    "Inspect the uploaded document (image or PDF) visually and via OCR carefully.",
-    "Rules:",
-    "1. First identify EXACTLY what the uploaded file truly is (detectedDocumentType).",
-    "2. Check image/document quality: reject unreadable, heavily blurred, heavily cropped, corrupted, dark, glare-obscured, screenshot-of-nothing, or blank files.",
-    "3. Compare strictly against the expectedDocumentType and EVERY mandatoryCheck listed below.",
-    "4. If the uploaded file is ANY different document type (even a related one, e.g., Aadhaar in PAN slot, Class X in Class XII slot, selfie in Signature slot, Birth in Death slot, Vehicle Insurance in Life Insurance slot), set isExactMatch=false and decision='REJECTED'.",
-    "5. Only set decision='APPROVED' when isExactMatch=true, failedChecks is empty ([]), 100% of mandatory checks pass, and confidence >= 0.85.",
-    "6. Be concise, objective, and specific inside passedChecks, failedChecks, and rejectionReason.",
-    "7. Do NOT approve based on guessing or partial hints. When in doubt, REJECT.",
-  ].join("\n");
+  const isPassportPhoto = rule.docTypeId === "identity:passport-size-photograph";
+  const minConfidence = isPassportPhoto ? 0.78 : MIN_APPROVAL_CONFIDENCE;
+
+  const systemPrompt = isPassportPhoto
+    ? [
+        "You are an Indian Government & MeeSeva Passport Size Photograph Verification AI.",
+        "Inspect the uploaded image carefully and fairly for official Indian passport / MeeSeva / PAN photo submission.",
+        "IMPORTANT ACCEPTANCE RULES (DO NOT FALSELY REJECT):",
+        "1. Plain uniform backgrounds are ALL VALID — including WHITE, OFF-WHITE, LIGHT GREY, and standard LIGHT BLUE / BLUE backgrounds commonly used in Indian passport/MeeSeva/PAN photos.",
+        "2. Clear, well-lit direct MOBILE CAMERA captures, live front-camera selfies, AND clean photos taken of a printed passport photograph are ALL VALID. Do NOT reject them as 'Screen Photograph' or 'not a direct digital file' unless there are clearly visible phone/laptop bezels, browser bars, app UI borders, or heavy distorted moiré lines covering the face.",
+        "3. Approve (isExactMatch=true, decision='APPROVED', failedChecks=[]) whenever a single clear human face is centered, facing forward, reasonably well-lit, and not covered by sunglasses/masks or heavy blur/glare.",
+        "4. Only REJECT if: (a) unrelated to a face/portrait (e.g., ID card, signature, document, random object), (b) multiple people / group photo, (c) sunglasses or mask obstructing the face, (d) extremely blurry, dark, or unreadable, or (e) clearly a distorted photo of a device screen showing visible UI chrome/borders.",
+        "5. If rejecting, provide a short, actionable rejectionReason explaining exactly what to fix (e.g., 'Please retake in brighter lighting with your face centered' or 'Please remove sunglasses and avoid visible screen borders').",
+      ].join("\n")
+    : [
+        "You are a strict Indian Government & KYC Document Verification AI executing a ZERO CROSS-UPLOAD policy.",
+        "Inspect the uploaded document (image or PDF) visually and via OCR carefully.",
+        "Rules:",
+        "1. First identify EXACTLY what the uploaded file truly is (detectedDocumentType).",
+        "2. Check image/document quality: reject unreadable, heavily blurred, heavily cropped, corrupted, dark, glare-obscured, screenshot-of-nothing, or blank files.",
+        "3. Compare strictly against the expectedDocumentType and EVERY mandatoryCheck listed below.",
+        "4. If the uploaded file is ANY different document type (even a related one, e.g., Aadhaar in PAN slot, Class X in Class XII slot, selfie in Signature slot, Birth in Death slot, Vehicle Insurance in Life Insurance slot), set isExactMatch=false and decision='REJECTED'.",
+        "5. Only set decision='APPROVED' when isExactMatch=true, failedChecks is empty ([]), 100% of mandatory checks pass, and confidence >= 0.85.",
+        "6. Be concise, objective, and specific inside passedChecks, failedChecks, and rejectionReason.",
+        "7. Do NOT approve based on guessing or partial hints. When in doubt, REJECT.",
+      ].join("\n");
 
   const userPrompt = JSON.stringify(
     {
@@ -303,23 +317,23 @@ export async function POST(request: Request) {
       ? Math.max(0, Math.min(1, confidenceRaw))
       : 0;
 
-    // Server-side fail-closed enforcement: require 100% pass & exact match & high confidence
+    // Server-side fail-closed enforcement: require exact match, zero failed checks, and threshold confidence
     const approved =
       parsed.decision === "APPROVED" &&
       isExactMatch &&
       failedChecks.length === 0 &&
       passedChecks.length > 0 &&
-      confidence >= MIN_APPROVAL_CONFIDENCE;
+      confidence >= minConfidence;
 
     if (!approved && failedChecks.length === 0) {
       if (!isExactMatch) {
         failedChecks.push(
           `Detected "${detectedDocumentType}" instead of "${rule.expectedDocumentType}".`
         );
-      } else if (confidence < MIN_APPROVAL_CONFIDENCE) {
+      } else if (confidence < minConfidence) {
         failedChecks.push(
           `Confidence score (${Math.round(confidence * 100)}%) is below the required ${Math.round(
-            MIN_APPROVAL_CONFIDENCE * 100
+            minConfidence * 100
           )}% threshold.`
         );
       } else {

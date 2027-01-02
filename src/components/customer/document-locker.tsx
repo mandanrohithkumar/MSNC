@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  Camera,
   CheckCircle2,
   Download,
   Eye,
@@ -32,7 +33,11 @@ import {
   writeVaultProfiles,
   type VaultProfile,
 } from "@/lib/doc-profiles";
-import { validateDocumentWithServer } from "@/lib/validated-document-upload";
+import {
+  compressCameraImageIfNeeded,
+  isPassportPhotoDocId,
+  validateDocumentWithServer,
+} from "@/lib/validated-document-upload";
 import {
   ALL_DOCUMENT_TYPES,
   DOCUMENT_CATEGORIES,
@@ -460,8 +465,10 @@ export function DocumentLocker({ searchQuery = "" }: { searchQuery?: string }) {
         return;
       }
 
+      const isPhoto = isPassportPhotoDocId(doc.id);
+      const preparedFile = await compressCameraImageIfNeeded(file, isPhoto);
       const data = outcome.validation;
-      const savedOk = await saveForActiveProfile(doc, file, {
+      const savedOk = await saveForActiveProfile(doc, preparedFile, {
         verified: true,
         detectedDocumentType: data.detectedDocumentType,
         validationConfidence: data.confidence,
@@ -973,43 +980,83 @@ export function DocumentLocker({ searchQuery = "" }: { searchQuery?: string }) {
                         </div>
                       </div>
                     ) : (
-                      <div className="flex items-center justify-between gap-2.5 no-print">
+                      <div className="flex flex-wrap items-center justify-between gap-2 no-print">
                         <span className="min-w-0 truncate text-[11px] text-[var(--text-muted)]">
-                          {doc.acceptedHint}
+                          {isPassportPhotoDocId(doc.id)
+                            ? "White, grey or blue background · Camera OK"
+                            : doc.acceptedHint}
                         </span>
-                        <label
-                          onClick={(e) => {
-                            if (isScanning) {
-                              e.preventDefault();
-                              return;
-                            }
-                            if (isGuest) {
-                              e.preventDefault();
-                              promptGuestSignIn("upload documents to your locker");
-                            }
-                          }}
-                          className={`locker-upload-pill shrink-0 ${
-                            isScanning ? "pointer-events-none opacity-75" : ""
-                          }`}
-                        >
-                          {isScanning ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            <Upload className="h-3.5 w-3.5" />
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          {isPassportPhotoDocId(doc.id) && (
+                            <label
+                              onClick={(e) => {
+                                if (isScanning) {
+                                  e.preventDefault();
+                                  return;
+                                }
+                                if (isGuest) {
+                                  e.preventDefault();
+                                  promptGuestSignIn("capture a passport photo");
+                                }
+                              }}
+                              className={`inline-flex items-center gap-1 rounded-full border border-sky-500/40 bg-sky-500/12 px-2.5 py-1.5 text-xs font-bold text-sky-600 transition hover:bg-sky-500/20 dark:text-sky-300 ${
+                                isScanning ? "pointer-events-none opacity-65" : "cursor-pointer"
+                              }`}
+                            >
+                              <Camera className="h-3.5 w-3.5" />
+                              Photo
+                              <input
+                                type="file"
+                                accept="image/*"
+                                capture="user"
+                                disabled={isScanning}
+                                className="hidden"
+                                onChange={(e) => {
+                                  const f = e.target.files?.[0];
+                                  if (f) void handleValidatedUpload(doc, f);
+                                  e.target.value = "";
+                                }}
+                              />
+                            </label>
                           )}
-                          {isScanning ? "Validating..." : "Upload"}
-                          <input
-                            type="file"
-                            disabled={isScanning}
-                            accept=".pdf,.jpg,.jpeg,.png"
-                            className="hidden"
-                            onChange={(e) => {
-                              const f = e.target.files?.[0];
-                              if (f) void handleValidatedUpload(doc, f);
-                              e.target.value = "";
+                          <label
+                            onClick={(e) => {
+                              if (isScanning) {
+                                e.preventDefault();
+                                return;
+                              }
+                              if (isGuest) {
+                                e.preventDefault();
+                                promptGuestSignIn("upload documents to your locker");
+                              }
                             }}
-                          />
-                        </label>
+                            className={`locker-upload-pill shrink-0 ${
+                              isScanning ? "pointer-events-none opacity-75" : ""
+                            }`}
+                          >
+                            {isScanning ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Upload className="h-3.5 w-3.5" />
+                            )}
+                            {isScanning ? "Validating..." : "Upload"}
+                            <input
+                              type="file"
+                              disabled={isScanning}
+                              accept={
+                                isPassportPhotoDocId(doc.id)
+                                  ? "image/*"
+                                  : ".pdf,.jpg,.jpeg,.png"
+                              }
+                              className="hidden"
+                              onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                if (f) void handleValidatedUpload(doc, f);
+                                e.target.value = "";
+                              }}
+                            />
+                          </label>
+                        </div>
                       </div>
                     )}
                   </div>

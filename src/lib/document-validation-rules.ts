@@ -179,14 +179,14 @@ export const DOCUMENT_VALIDATION_RULES: Record<string, DocumentValidationRule> =
     categoryId: "identity",
     categoryName: "Identity & Personal Documents",
     mandatoryChecks: [
-      "Single clear human face centered in frame",
-      "Recent color portrait suitable for official ID/passport use",
-      "Plain white or very light uniform background",
-      "No heavy filters, sunglasses, face masks, or group photos",
-      "Sharp focus and well-lit facial features",
+      "Single clear human face centered and facing forward (head & shoulders portrait)",
+      "Plain, uniform background — ACCEPT white, off-white, light grey, and standard light blue / blue backgrounds commonly used in Indian passport, MeeSeva, and PAN photos",
+      "ACCEPT clear, well-lit direct mobile camera captures, front-camera selfies, OR clear photos of a printed passport photograph",
+      "Face is clearly visible without sunglasses, face masks, heavy beauty filters, or excessive blur/glare",
+      "Only one person in the frame (no group photos)",
     ],
     rejectHints: [
-      "Reject ID cards (Aadhaar/PAN), full-body/casual outdoor selfies, group photos, signatures, or documents",
+      "Only reject if unrelated to a human face/portrait, group photo, sunglasses/mask hiding the face, extremely blurry/dark/unreadable, or a distorted moiré-heavy photo of a phone/laptop screen with visible browser/app UI borders. Do NOT reject blue backgrounds or clean mobile camera photos of a printed passport photo.",
     ],
   },
   "identity:scanned-signature": {

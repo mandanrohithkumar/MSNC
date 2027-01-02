@@ -15,6 +15,116 @@ import { SELF_PROFILE_ID, upsertProfileVaultEntry } from "./doc-profiles";
 import type { DocumentTypeDef, LockerEntry, UploadedFileRef } from "./types";
 
 export const STRICT_DOC_ACCEPT_ATTR = ".pdf,.jpg,.jpeg,.png";
+export const PASSPORT_PHOTO_DOC_ID = "identity:passport-size-photograph";
+const CAMERA_MAX_EDGE_PX = 1600;
+const CAMERA_TARGET_MAX_BYTES = 2.6 * 1024 * 1024; // ~2.6 MB target for fast, reliable mobile uploads
+
+export function isPassportPhotoDocId(docTypeId?: string | null): boolean {
+  return docTypeId === PASSPORT_PHOTO_DOC_ID;
+}
+
+/**
+ * Resizes and compresses large mobile camera photos (or converts WEBP/HEIC/large PNG camera captures)
+ * into a clean JPEG under ~2.6 MB with valid JPEG magic bytes so mobile uploads never silently fail.
+ */
+export async function compressCameraImageIfNeeded(
+  file: File,
+  forceForPhoto = false
+): Promise<File> {
+  if (typeof window === "undefined" || typeof document === "undefined") return file;
+  const mime = (file.type || "").toLowerCase();
+  const ext = getFileExtensionLower(file.name);
+  const isPdf = mime === "application/pdf" || ext === "pdf";
+  if (isPdf) return file;
+
+  const isImage = mime.startsWith("image/") || ["jpg", "jpeg", "png", "webp", "heic", "heif"].includes(ext);
+  if (!isImage) return file;
+
+  const needsConversion =
+    forceForPhoto ||
+    file.size > CAMERA_TARGET_MAX_BYTES ||
+    mime === "image/webp" ||
+    mime === "image/heic" ||
+    mime === "image/heif" ||
+    ext === "webp" ||
+    ext === "heic" ||
+    ext === "heif" ||
+    (!mime && ext !== "jpg" && ext !== "jpeg" && ext !== "png");
+
+  if (!needsConversion) return file;
+
+  try {
+    const objectUrl = URL.createObjectURL(file);
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error("Image decode failed"));
+        el.src = objectUrl;
+      });
+
+      const width = img.naturalWidth || img.width;
+      const height = img.naturalHeight || img.height;
+      if (!width || !height) return file;
+
+      const longEdge = Math.max(width, height);
+      // Skip re-encoding already small valid JPG/PNG photos
+      if (
+        !forceForPhoto &&
+        longEdge <= CAMERA_MAX_EDGE_PX &&
+        file.size <= CAMERA_TARGET_MAX_BYTES &&
+        (ext === "jpg" || ext === "jpeg" || ext === "png")
+      ) {
+        return file;
+      }
+
+      const scale = longEdge > CAMERA_MAX_EDGE_PX ? CAMERA_MAX_EDGE_PX / longEdge : 1;
+      const targetW = Math.max(1, Math.round(width * scale));
+      const targetH = Math.max(1, Math.round(height * scale));
+
+      const canvas = document.createElement("canvas");
+      canvas.width = targetW;
+      canvas.height = targetH;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return file;
+
+      // White backdrop prevents black backgrounds when converting transparent PNGs to JPEG
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, targetW, targetH);
+      ctx.drawImage(img, 0, 0, targetW, targetH);
+
+      let quality = 0.86;
+      let blob: Blob | null = null;
+      while (quality >= 0.56) {
+        blob = await new Promise<Blob | null>((resolve) =>
+          canvas.toBlob((b) => resolve(b), "image/jpeg", quality)
+        );
+        if (blob && blob.size <= CAMERA_TARGET_MAX_BYTES) break;
+        quality -= 0.1;
+      }
+
+      if (!blob || blob.size === 0) return file;
+      // Only keep compressed JPEG if original was too large, non-JPG/PNG, or compression helped
+      const baseName = file.name.replace(/\.[^.]+$/, "") || "passport-photo";
+      const safeExt = "jpg";
+      const needsSafeJpg =
+        forceForPhoto ||
+        file.size > CAMERA_TARGET_MAX_BYTES ||
+        !["jpg", "jpeg", "png"].includes(ext) ||
+        blob.size < file.size;
+
+      if (!needsSafeJpg) return file;
+      return new File([blob], `${baseName}.${safeExt}`, {
+        type: "image/jpeg",
+        lastModified: Date.now(),
+      });
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+    }
+  } catch {
+    return file;
+  }
+}
 
 export interface ValidationFailure {
   ok: false;
@@ -122,8 +232,9 @@ export async function precheckDocumentFile(
 export async function validateDocumentWithServer(
   docTypeId: string,
   expectedDocumentType: string,
-  file: File
+  rawFile: File
 ): Promise<ServerValidationOutcome> {
+  const file = await compressCameraImageIfNeeded(rawFile, isPassportPhotoDocId(docTypeId));
   const precheck = await precheckDocumentFile(file, expectedDocumentType);
   if (precheck) return precheck;
 
@@ -208,6 +319,7 @@ export interface ValidateAndUploadSuccess {
   syncedToVault: boolean;
   verified: boolean;
   validation?: DocumentValidationResult;
+  processedFile: File;
 }
 
 export type ValidateAndUploadResult = ValidateAndUploadSuccess | ValidationFailure;
@@ -220,7 +332,7 @@ export async function validateAndUploadDocument(
   params: ValidateAndUploadParams
 ): Promise<ValidateAndUploadResult> {
   const {
-    file,
+    file: rawFile,
     slotLabel,
     docTypeDef,
     syncToLocker,
@@ -230,6 +342,8 @@ export async function validateAndUploadDocument(
   } = params;
 
   const expectedLabel = docTypeDef?.label ?? slotLabel;
+  const isPhoto = isPassportPhotoDocId(docTypeDef?.id);
+  const file = await compressCameraImageIfNeeded(rawFile, isPhoto);
 
   // 1. Strict universal file constraints (all slots)
   const precheck = await precheckDocumentFile(file, expectedLabel);
@@ -324,5 +438,6 @@ export async function validateAndUploadDocument(
     syncedToVault,
     verified,
     validation,
+    processedFile: file,
   };
 }

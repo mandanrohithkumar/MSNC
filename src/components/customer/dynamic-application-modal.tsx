@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
+  Camera,
   CheckCircle2,
   Clock,
   CreditCard,
@@ -32,6 +33,7 @@ import {
 } from "@/lib/doc-slot-mapping";
 import {
   STRICT_DOC_ACCEPT_ATTR,
+  isPassportPhotoDocId,
   validateAndUploadDocument,
 } from "@/lib/validated-document-upload";
 import { usePortal } from "@/lib/portal-store";
@@ -704,6 +706,30 @@ export function DynamicApplicationModal({
                           </select>
                         </div>
                       )}
+                      {isPassportPhotoDocId(activeDocTypeDef?.id) && (
+                        <label
+                          className={`inline-flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/12 px-2.5 py-1.5 text-xs font-bold text-sky-600 transition hover:bg-sky-500/20 dark:text-sky-300 ${
+                            isValidating || Boolean(validatingLabel)
+                              ? "pointer-events-none opacity-65"
+                              : "cursor-pointer"
+                          }`}
+                        >
+                          <Camera className="h-3.5 w-3.5" />
+                          Take Photo
+                          <input
+                            type="file"
+                            accept="image/*"
+                            capture="user"
+                            disabled={isValidating || Boolean(validatingLabel)}
+                            className="hidden"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (f) void handleFileUpload(docLabel, f);
+                              e.target.value = "";
+                            }}
+                          />
+                        </label>
+                      )}
                       <label
                         className={`portal-btn-secondary !px-3 !py-1.5 !text-xs ${
                           isValidating || Boolean(validatingLabel)
@@ -720,10 +746,15 @@ export function DynamicApplicationModal({
                         <input
                           type="file"
                           disabled={isValidating || Boolean(validatingLabel)}
-                          accept={STRICT_DOC_ACCEPT_ATTR}
+                          accept={
+                            isPassportPhotoDocId(activeDocTypeDef?.id)
+                              ? "image/*"
+                              : STRICT_DOC_ACCEPT_ATTR
+                          }
                           className="hidden"
                           onChange={(e) => {
-                            void handleFileUpload(docLabel, e.target.files?.[0]);
+                            const f = e.target.files?.[0];
+                            if (f) void handleFileUpload(docLabel, f);
                             e.target.value = "";
                           }}
                         />
